@@ -49,29 +49,52 @@ export default function StudioPage() {
   };
 
   const loadInitialMetadata = async (retry = true) => {
-    try {
-      const [cfgRes, corpusRes, healthRes] = await Promise.all([
-        getConfig(),
-        getCorpus(),
-        checkHealth(false),
-      ]);
-      setConfig(cfgRes);
-      setCorpus(corpusRes);
-      setHealth(healthRes);
-      setApiError(null);
-    } catch (err) {
-      if (retry) {
-        setTimeout(() => {
-          void loadInitialMetadata(false);
-        }, 1500);
-        return;
-      }
-      const msg = err instanceof Error ? err.message : String(err);
-      console.warn("Backend API unreachable during initialization:", msg);
-      setApiError(
-        `Backend API is unavailable (${msg}). Ensure FastAPI is running on port 8000 (python run_web.py).`
-      );
+    const results = await Promise.allSettled([
+      getConfig(),
+      getCorpus(),
+      checkHealth(false),
+    ]);
+
+    let anyFailed = false;
+    let lastMsg = "";
+
+    if (results[0].status === "fulfilled") {
+      setConfig(results[0].value);
+    } else {
+      anyFailed = true;
+      lastMsg = results[0].reason instanceof Error ? results[0].reason.message : String(results[0].reason);
     }
+
+    if (results[1].status === "fulfilled") {
+      setCorpus(results[1].value);
+    } else {
+      anyFailed = true;
+      lastMsg = results[1].reason instanceof Error ? results[1].reason.message : String(results[1].reason);
+    }
+
+    if (results[2].status === "fulfilled") {
+      setHealth(results[2].value);
+    } else {
+      anyFailed = true;
+      lastMsg = results[2].reason instanceof Error ? results[2].reason.message : String(results[2].reason);
+    }
+
+    if (!anyFailed) {
+      setApiError(null);
+      return;
+    }
+
+    if (retry) {
+      setTimeout(() => {
+        void loadInitialMetadata(false);
+      }, 1500);
+      return;
+    }
+
+    console.warn("Backend API unreachable during initialization:", lastMsg);
+    setApiError(
+      `Backend API is unavailable (${lastMsg}). Ensure FastAPI is running on port 8000 (python run_web.py).`
+    );
   };
 
   // Load initial config, corpus, and health status (without burning an LLM token)

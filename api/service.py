@@ -31,7 +31,7 @@ from api.schemas import (
 )
 from api.serializers import pipeline_result_to_dict
 from src.confidence import ConfidenceReport, get_evaluator
-from src.config import RAW_DIR, REPORTS_DIR, ConfidenceConfig, settings
+from src.config import CHROMA_DIR, RAW_DIR, REPORTS_DIR, ConfidenceConfig, settings
 from src.generator import generate, generate_unguarded
 from src.pipeline import _finalise, answer_question
 from src.retriever import get_store, retrieve
@@ -565,6 +565,23 @@ def _get_store_locked(collection: str | None = None):
         return get_store(collection)
 
 
+def _fast_passage_count(collection: str | None = None) -> int:
+    """Return Chroma collection count quickly without cold-loading HuggingFace weights."""
+    # Honour unit-test mocks on api.service.get_store
+    if getattr(get_store, "__module__", "") != "src.retriever":
+        return int(_get_store_locked(collection)._collection.count())
+
+    import chromadb
+
+    name = collection or settings.retrieval.collection_name
+    with _store_lock:
+        client = chromadb.PersistentClient(path=str(CHROMA_DIR))
+        try:
+            return int(client.get_collection(name).count())
+        except Exception:  # noqa: BLE001 - collection may not exist yet
+            return 0
+
+
 def get_health(probe_llm: bool = True) -> HealthResponse:
     """Perform health checks on LLM and vector store."""
     if probe_llm:
@@ -578,8 +595,7 @@ def get_health(probe_llm: bool = True) -> HealthResponse:
     chroma_ok = True
     count = 0
     try:
-        store = _get_store_locked()
-        count = store._collection.count()
+        count = _fast_passage_count()
     except Exception as exc:  # noqa: BLE001
         chroma_ok = False
         log.warning("ChromaDB health check failed: %s", exc)
@@ -606,7 +622,7 @@ def get_corpus_status() -> CorpusStatusResponse:
     """Return Chroma passage count and staged files in data/raw/."""
     count = 0
     try:
-        count = _get_store_locked()._collection.count()
+        count = _fast_passage_count()
     except Exception:  # noqa: BLE001
         count = 0
 

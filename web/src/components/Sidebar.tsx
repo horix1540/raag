@@ -57,7 +57,7 @@ export function Sidebar({
   // Expandable sections state
   const [openNli, setOpenNli] = useState(false);
   const [openThresholds, setOpenThresholds] = useState(false);
-  const [openCorpus, setOpenCorpus] = useState(false);
+  const [openCorpus, setOpenCorpus] = useState(true);
 
   // Health check state
   const [healthLoading, setHealthLoading] = useState(false);
@@ -554,7 +554,12 @@ export function Sidebar({
               </div>
             )}
 
-            {corpus?.files && corpus.files.length > 0 && (
+            {corpus === null ? (
+              <div className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--color-text-muted)] py-1">
+                <Loader2 className="w-3 h-3 animate-spin text-[var(--color-accent)]" />
+                <span>Loading source files...</span>
+              </div>
+            ) : corpus.files && corpus.files.length > 0 ? (
               <div className="space-y-1.5 pt-1">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-faint)] block">
                   Source Files ({corpus.files.length})
@@ -603,11 +608,15 @@ export function Sidebar({
                   })}
                 </div>
               </div>
+            ) : (
+              <div className="text-[11px] font-mono text-[var(--color-text-faint)]">
+                No documents staged in data/raw/ yet.
+              </div>
             )}
 
             <div className="pt-2 border-t border-[var(--color-border)] flex items-center justify-between font-mono text-[11px]">
               <span className="text-[var(--color-text-muted)]">Indexed Passages:</span>
-              <span className="text-[var(--color-pass)] font-bold">{corpus?.passage_count ?? 6}</span>
+              <span className="text-[var(--color-pass)] font-bold">{corpus?.passage_count ?? "--"}</span>
             </div>
 
             <button
