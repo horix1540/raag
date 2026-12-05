@@ -7,10 +7,11 @@ import type { HealthStatus } from "@/types/api";
 
 interface TopBarProps {
   health?: HealthStatus | null;
+  passageCount?: number;
   activeArm?: string;
 }
 
-export function TopBar({ health, activeArm = "Guarded (2-Gate)" }: TopBarProps) {
+export function TopBar({ health, passageCount, activeArm = "Guarded (2-Gate)" }: TopBarProps) {
   const pathname = usePathname();
 
   const navLinks = [
@@ -21,7 +22,7 @@ export function TopBar({ health, activeArm = "Guarded (2-Gate)" }: TopBarProps) 
 
   const provider = health?.provider ?? "gemini";
   const model = health?.generator_model ?? "gemini-2.5-flash";
-  const passages = health?.passage_count ?? 6;
+  const passages = passageCount ?? health?.passage_count ?? 6;
 
   return (
     <header className="border-b border-[var(--color-border)] bg-[var(--color-surface-1)] sticky top-0 z-40 px-4 lg:px-8 py-3">

@@ -163,6 +163,17 @@ export interface CorpusStatus {
   raw_directory: string;
 }
 
+export interface CorpusFilePreview {
+  filename: string;
+  extension: string;
+  size_bytes: number;
+  modified_at: string;
+  is_pdf: boolean;
+  page_count: number;
+  total_chars: number;
+  extracted_text: string;
+}
+
 export interface HealthStatus {
   status: "healthy" | "degraded" | "unhealthy";
   provider: Provider;

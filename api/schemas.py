@@ -193,6 +193,17 @@ class CorpusStatusResponse(BaseModel):
     raw_directory: str
 
 
+class CorpusFilePreviewResponse(BaseModel):
+    filename: str
+    extension: str
+    size_bytes: int
+    modified_at: str
+    is_pdf: bool
+    page_count: int
+    total_chars: int
+    extracted_text: str
+
+
 # --- Health & Diagnostics ----------------------------------------------------
 
 class HealthResponse(BaseModel):

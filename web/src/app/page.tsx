@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { TopBar } from "@/components/TopBar";
 import { Sidebar } from "@/components/Sidebar";
 import { DiagnosticSamples } from "@/components/DiagnosticSamples";
@@ -12,7 +12,8 @@ import { SystemResponse } from "@/components/SystemResponse";
 import { VerificationInspector } from "@/components/VerificationInspector";
 import { ResultTabs } from "@/components/ResultTabs";
 import { SideBySideView } from "@/components/SideBySideView";
-import { Shield, CheckCircle, Cpu, FileText } from "lucide-react";
+import { DocumentPreviewPane } from "@/components/DocumentPreviewPane";
+import { Shield, CheckCircle, Cpu, AlertTriangle, RefreshCw } from "lucide-react";
 import type {
   ExecutionArm,
   PipelineResult,
@@ -34,12 +35,48 @@ export default function StudioPage() {
   const [stages, setStages] = useState<StageInfo[]>(DEFAULT_STAGES);
   const [result, setResult] = useState<PipelineResult | null>(null);
   const [sideBySideResult, setSideBySideResult] = useState<SideBySideResult | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
 
-  // Load initial health, config, and corpus status
+  const handleSelectFile = (filename: string | null) => {
+    setSelectedFile(filename);
+    if (filename) {
+      setTimeout(() => {
+        previewRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }, 60);
+    }
+  };
+
+  const loadInitialMetadata = async (retry = true) => {
+    try {
+      const [cfgRes, corpusRes, healthRes] = await Promise.all([
+        getConfig(),
+        getCorpus(),
+        checkHealth(false),
+      ]);
+      setConfig(cfgRes);
+      setCorpus(corpusRes);
+      setHealth(healthRes);
+      setApiError(null);
+    } catch (err) {
+      if (retry) {
+        setTimeout(() => {
+          void loadInitialMetadata(false);
+        }, 1500);
+        return;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn("Backend API unreachable during initialization:", msg);
+      setApiError(
+        `Backend API is unavailable (${msg}). Ensure FastAPI is running on port 8000 (python run_web.py).`
+      );
+    }
+  };
+
+  // Load initial config, corpus, and health status (without burning an LLM token)
   useEffect(() => {
-    checkHealth().then(setHealth).catch(console.error);
-    getConfig().then(setConfig).catch(console.error);
-    getCorpus().then(setCorpus).catch(console.error);
+    void loadInitialMetadata(true);
   }, []);
 
   const handleExecuteQuery = async (queryText: string) => {
@@ -47,6 +84,7 @@ export default function StudioPage() {
     setIsLoading(true);
     setResult(null);
     setSideBySideResult(null);
+    setApiError(null);
 
     // Reset stages to running
     setStages(DEFAULT_STAGES.map((s) => ({ ...s, status: "idle", latency_ms: undefined })));
@@ -62,7 +100,9 @@ export default function StudioPage() {
         setSideBySideResult(res);
         setResult(res.guarded);
       } catch (err) {
-        console.error("Side-by-side run failed:", err);
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn("Side-by-side run failed:", msg);
+        setApiError(`Query failed: ${msg}`);
       } finally {
         setIsLoading(false);
       }
@@ -98,7 +138,8 @@ export default function StudioPage() {
         setIsLoading(false);
       },
       (err) => {
-        console.error("Streaming error:", err);
+        console.warn("Streaming error:", err.message);
+        setApiError(`Pipeline stream failed: ${err.message}`);
         setIsLoading(false);
       }
     );
@@ -118,7 +159,11 @@ export default function StudioPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--color-bg)] text-[var(--color-text)]">
-      <TopBar health={health} activeArm={arm.toUpperCase()} />
+      <TopBar
+        health={health}
+        passageCount={corpus?.passage_count}
+        activeArm={arm.toUpperCase()}
+      />
 
       <div className="flex-1 max-w-7xl w-full mx-auto flex flex-col lg:flex-row">
         {/* Left Sidebar */}
@@ -129,10 +174,29 @@ export default function StudioPage() {
           onConfigChange={setConfig}
           corpus={corpus}
           onCorpusChange={setCorpus}
+          selectedFile={selectedFile}
+          onSelectFile={handleSelectFile}
         />
 
         {/* Main Content Area */}
         <main className="flex-1 p-4 lg:p-6 space-y-6 overflow-y-auto">
+          {apiError && (
+            <div className="p-3.5 rounded-xl bg-[rgba(248,113,113,0.1)] border border-[rgba(248,113,113,0.3)] flex items-center justify-between gap-3 text-xs text-[var(--color-fail)]">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{apiError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadInitialMetadata(false)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[rgba(248,113,113,0.15)] hover:bg-[rgba(248,113,113,0.25)] font-semibold shrink-0 cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Retry</span>
+              </button>
+            </div>
+          )}
+
           {/* Diagnostic Sample Queries */}
           <DiagnosticSamples
             onSelect={(q) => {
@@ -255,6 +319,16 @@ export default function StudioPage() {
                   </p>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* Document Viewer in main space beside Corpus & Document Upload */}
+          {selectedFile && (
+            <div ref={previewRef}>
+              <DocumentPreviewPane
+                filename={selectedFile}
+                onClose={() => setSelectedFile(null)}
+              />
             </div>
           )}
         </main>

@@ -96,8 +96,9 @@ def pipeline_result_to_dict(res: PipelineResult) -> dict[str, Any]:
     if res.generation:
         gen_dict = {
             "answer": res.generation.answer,
-            "prompt_tokens": res.generation.prompt_tokens,
-            "completion_tokens": res.generation.completion_tokens,
+            "prompt_tokens": getattr(res.generation, "prompt_tokens", 0),
+            "completion_tokens": getattr(res.generation, "completion_tokens", 0),
+            "prompt_chars": getattr(res.generation, "prompt_chars", 0),
             "latency_ms": round(res.generation.latency_ms, 2),
             "self_reported_insufficient": bool(res.generation.self_reported_insufficient),
         }

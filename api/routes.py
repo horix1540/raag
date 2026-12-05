@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from api.schemas import (
+    CorpusFilePreviewResponse,
     CorpusStatusResponse,
     ExecutionArm,
     HealthResponse,
@@ -22,14 +24,17 @@ from api.schemas import (
 )
 from api.service import (
     clear_runs_telemetry,
+    delete_corpus_file,
     execute_query,
     explain_verdict,
     get_benchmark_audit_data,
+    get_corpus_file_preview,
     get_corpus_status,
     get_health,
     get_runs_telemetry,
     get_system_config,
     reset_corpus,
+    resolve_corpus_file,
     stream_pipeline_stages,
     update_system_config,
 )
@@ -41,7 +46,7 @@ router = APIRouter(prefix="/api", tags=["pipeline"])
 # --- Query Endpoints ---------------------------------------------------------
 
 @router.post("/query", summary="Execute synchronous RAG query")
-async def run_query(request: QueryRequest):
+def run_query(request: QueryRequest):
     """Execute a single query or side-by-side comparison across pipeline arms."""
     try:
         return execute_query(request)
@@ -50,7 +55,7 @@ async def run_query(request: QueryRequest):
 
 
 @router.post("/explain", summary="Generate plain-English verdict explanation (F1)")
-async def explain_query_verdict(payload: dict):
+def explain_query_verdict(payload: dict):
     """Generate on-demand plain-English explanation for why a verdict was reached."""
     return explain_verdict(
         verdict=payload.get("verdict", "answer"),
@@ -113,47 +118,125 @@ async def stream_query_post(request: QueryRequest):
 # --- System Health & Diagnostics ---------------------------------------------
 
 @router.get("/health", response_model=HealthResponse, summary="System health check")
-async def health_check():
+def health_check(
+    probe_llm: bool = Query(True, description="Run live LLM ping round-trip"),
+):
     """Verify LLM provider connectivity and ChromaDB status."""
-    return get_health()
+    return get_health(probe_llm=probe_llm)
 
 
 # --- Corpus & Indexing -------------------------------------------------------
 
 @router.get("/corpus", response_model=CorpusStatusResponse, summary="Get corpus status")
-async def corpus_status():
+def corpus_status():
     """Return indexed passage counts and raw staged documents."""
     return get_corpus_status()
 
 
 @router.post("/corpus/upload", response_model=CorpusStatusResponse, summary="Upload documents and reindex")
-async def upload_documents(files: list[UploadFile] = File(...)):
+def upload_documents(files: list[UploadFile] = File(...)):
     """Upload documents (.pdf, .docx, .md, .txt) to data/raw/ and rebuild vector index."""
     RAW_DIR.mkdir(parents=True, exist_ok=True)
+    allowed = {".pdf", ".docx", ".md", ".txt"}
+    saved = 0
     for f in files:
-        target = RAW_DIR / f.filename
+        if not f.filename:
+            continue
+        safe_name = Path(f.filename).name
+        if Path(safe_name).suffix.lower() not in allowed:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file type: {safe_name}. Allowed: .pdf, .docx, .md, .txt",
+            )
+        target = RAW_DIR / safe_name
         with target.open("wb") as buffer:
             shutil.copyfileobj(f.file, buffer)
+        saved += 1
 
-    return reset_corpus()
+    if saved == 0:
+        raise HTTPException(status_code=400, detail="No valid files received for ingestion.")
+
+    try:
+        return reset_corpus()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Indexing failed: {exc}") from exc
 
 
 @router.post("/corpus/reset", response_model=CorpusStatusResponse, summary="Reset vector index")
-async def corpus_reset():
+def corpus_reset():
     """Rebuild ChromaDB vector index from data/raw/."""
     return reset_corpus()
+
+
+@router.get(
+    "/corpus/files/{filename}",
+    response_model=CorpusFilePreviewResponse,
+    summary="Preview a corpus document",
+)
+def preview_document(filename: str):
+    """Return extracted text and metadata for a document in data/raw/."""
+    try:
+        return get_corpus_file_preview(filename, raw_dir=RAW_DIR)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get(
+    "/corpus/files/{filename}/raw",
+    summary="Serve raw document bytes inline for preview",
+)
+def raw_document(filename: str):
+    """Serve the raw document inline (e.g. for PDF iframe rendering)."""
+    try:
+        target = resolve_corpus_file(filename, raw_dir=RAW_DIR)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    media_types = {
+        ".pdf": "application/pdf",
+        ".md": "text/markdown; charset=utf-8",
+        ".txt": "text/plain; charset=utf-8",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }
+    media_type = media_types.get(target.suffix.lower(), "application/octet-stream")
+    return FileResponse(
+        path=target,
+        media_type=media_type,
+        headers={"Content-Disposition": f'inline; filename="{target.name}"'},
+    )
+
+
+@router.delete(
+    "/corpus/files/{filename}",
+    response_model=CorpusStatusResponse,
+    summary="Delete a document and rebuild index",
+)
+def delete_document(filename: str):
+    """Delete a staged source document from data/raw/ and rebuild ChromaDB index."""
+    try:
+        return delete_corpus_file(filename, raw_dir=RAW_DIR)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to delete file: {exc}") from exc
 
 
 # --- Configuration & Thresholds ----------------------------------------------
 
 @router.get("/config", response_model=SystemConfigResponse, summary="Get runtime and calibrated config")
-async def get_config():
+def get_config():
     """Get active runtime config and calibrated reference defaults."""
     return get_system_config()
 
 
 @router.post("/config", response_model=SystemConfigResponse, summary="Update runtime config")
-async def update_config(request: UpdateConfigRequest):
+def update_config(request: UpdateConfigRequest):
     """Update runtime gate thresholds or reset to calibrated baseline defaults."""
     return update_system_config(request)
 
@@ -161,7 +244,7 @@ async def update_config(request: UpdateConfigRequest):
 # --- Telemetry & Audit Runs --------------------------------------------------
 
 @router.get("/runs", response_model=RunsResponse, summary="Get telemetry runs")
-async def get_runs(
+def get_runs(
     scope: str = Query("Interactive Studio Queries", description="Telemetry stream or benchmark tag"),
     limit: int = Query(500, ge=1, le=5000, description="Max query records to return"),
 ):
@@ -170,7 +253,7 @@ async def get_runs(
 
 
 @router.delete("/runs", summary="Clear telemetry database")
-async def clear_runs():
+def clear_runs():
     """Purge all telemetry records from SQLite (Danger Zone action)."""
     clear_runs_telemetry()
     return {"status": "success", "message": "Telemetry database cleared successfully"}
@@ -179,6 +262,6 @@ async def clear_runs():
 # --- Benchmarks & Evaluation Audit -------------------------------------------
 
 @router.get("/benchmarks/audit", summary="Get M1–M5 benchmark audit data")
-async def get_benchmarks():
+def get_benchmarks():
     """Get audited SQuAD 2.0 and HotpotQA evaluation reports."""
     return get_benchmark_audit_data()

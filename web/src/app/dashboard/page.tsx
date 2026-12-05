@@ -47,13 +47,13 @@ export default function DashboardPage() {
       const data = await getRuns(scope, limit);
       setRunsData(data);
     } catch (err) {
-      console.error("Failed to load telemetry:", err);
+      console.warn("Failed to load telemetry:", err);
     }
   };
 
   useEffect(() => {
     fetchTelemetry();
-    getBenchmarks().then(setBenchmarks).catch(console.error);
+    getBenchmarks().then(setBenchmarks).catch((err) => console.warn("Failed to load benchmarks:", err));
   }, [scope, limit]);
 
   const handleClear = async () => {

@@ -9,14 +9,17 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 import time
 from collections.abc import AsyncGenerator
 from contextlib import contextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from api.schemas import (
     CorpusFileModel,
+    CorpusFilePreviewResponse,
     CorpusStatusResponse,
     HealthResponse,
     QueryRequest,
@@ -36,6 +39,10 @@ from src.store import clear as clear_db
 from src.store import connect, init_db, load_dataframe, summary_stats
 
 log = logging.getLogger(__name__)
+
+# Serialize vector-store & embedding initialisation so concurrent API startup
+# requests never race on lazy torch / HuggingFace / Chroma singleton creation.
+_store_lock = threading.Lock()
 
 # Calibrated baseline defaults
 _fresh_conf = ConfidenceConfig()
@@ -437,8 +444,9 @@ async def stream_pipeline_stages(req: QueryRequest) -> AsyncGenerator[str, None]
                 "stage": "generate",
                 "status": "completed",
                 "latency_ms": round(gen_ms, 1),
-                "prompt_tokens": gen.prompt_tokens,
-                "completion_tokens": gen.completion_tokens,
+                "prompt_tokens": getattr(gen, "prompt_tokens", 0),
+                "completion_tokens": getattr(gen, "completion_tokens", 0),
+                "prompt_chars": getattr(gen, "prompt_chars", 0),
             },
         )
         await asyncio.sleep(0.01)
@@ -552,15 +560,25 @@ async def stream_pipeline_stages(req: QueryRequest) -> AsyncGenerator[str, None]
         yield format_sse("pipeline_finished", {"result": pipeline_result_to_dict(res)})
 
 
-def get_health() -> HealthResponse:
-    """Perform health checks on LLM and vector store."""
-    from src.llm import health_check
+def _get_store_locked(collection: str | None = None):
+    with _store_lock:
+        return get_store(collection)
 
-    llm_ok, msg = health_check()
+
+def get_health(probe_llm: bool = True) -> HealthResponse:
+    """Perform health checks on LLM and vector store."""
+    if probe_llm:
+        from src.llm import health_check
+
+        llm_ok, msg = health_check()
+    else:
+        llm_ok = True
+        msg = f"{settings.llm.provider} configured ({settings.llm.generator_model})"
+
     chroma_ok = True
     count = 0
     try:
-        store = get_store()
+        store = _get_store_locked()
         count = store._collection.count()
     except Exception as exc:  # noqa: BLE001
         chroma_ok = False
@@ -588,7 +606,7 @@ def get_corpus_status() -> CorpusStatusResponse:
     """Return Chroma passage count and staged files in data/raw/."""
     count = 0
     try:
-        count = get_store()._collection.count()
+        count = _get_store_locked()._collection.count()
     except Exception:  # noqa: BLE001
         count = 0
 
@@ -620,6 +638,64 @@ def reset_corpus() -> CorpusStatusResponse:
 
     build_index(RAW_DIR, reset=True)
     return get_corpus_status()
+
+
+def resolve_corpus_file(filename: str, raw_dir: Path | None = None) -> Path:
+    """Resolve and validate a filename strictly inside RAW_DIR."""
+    base_dir = (raw_dir or RAW_DIR).resolve()
+    safe_name = Path(filename).name
+    if not safe_name or safe_name != filename or safe_name in {".", ".."}:
+        raise ValueError(f"Invalid filename: {filename!r}")
+
+    target = (base_dir / safe_name).resolve()
+    if target.parent != base_dir or not target.is_file():
+        raise FileNotFoundError(f"Document not found: {safe_name}")
+    return target
+
+
+def get_corpus_file_preview(
+    filename: str, raw_dir: Path | None = None
+) -> CorpusFilePreviewResponse:
+    """Return metadata and extracted RAG text for a document in data/raw/."""
+    from src.ingest import _load_one
+
+    target = resolve_corpus_file(filename, raw_dir=raw_dir)
+    stat = target.stat()
+    ext = target.suffix.lower()
+    is_pdf = ext == ".pdf"
+
+    page_count = 0
+    extracted = ""
+    try:
+        docs = _load_one(target)
+        page_count = len(docs)
+        if is_pdf and docs:
+            extracted = "\n\n".join(
+                f"--- Page {d.metadata.get('page', idx + 1)} ---\n{d.page_content}"
+                for idx, d in enumerate(docs)
+            )
+        else:
+            extracted = "\n\n".join(d.page_content for d in docs)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Failed to extract preview for %s: %s", target.name, exc)
+
+    return CorpusFilePreviewResponse(
+        filename=target.name,
+        extension=ext.lstrip("."),
+        size_bytes=stat.st_size,
+        modified_at=datetime.fromtimestamp(stat.st_mtime).isoformat(),
+        is_pdf=is_pdf,
+        page_count=page_count,
+        total_chars=len(extracted),
+        extracted_text=extracted,
+    )
+
+
+def delete_corpus_file(filename: str, raw_dir: Path | None = None) -> CorpusStatusResponse:
+    """Remove a source document from disk and rebuild the ChromaDB vector index."""
+    target = resolve_corpus_file(filename, raw_dir=raw_dir)
+    target.unlink()
+    return reset_corpus()
 
 
 def get_system_config() -> SystemConfigResponse:

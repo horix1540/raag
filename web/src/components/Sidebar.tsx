@@ -17,6 +17,8 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
+  FileText,
+  X,
 } from "lucide-react";
 import type {
   ExecutionArm,
@@ -27,7 +29,7 @@ import type {
   SystemConfig,
   CorpusStatus,
 } from "@/types/api";
-import { checkHealth, uploadDocuments, resetCorpus, updateConfig } from "@/lib/api";
+import { checkHealth, uploadDocuments, resetCorpus, deleteCorpusFile, updateConfig } from "@/lib/api";
 
 interface SidebarProps {
   arm: ExecutionArm;
@@ -36,6 +38,8 @@ interface SidebarProps {
   onConfigChange: (newCfg: SystemConfig) => void;
   corpus: CorpusStatus | null;
   onCorpusChange: (newCorpus: CorpusStatus) => void;
+  selectedFile?: string | null;
+  onSelectFile?: (filename: string | null) => void;
 }
 
 export function Sidebar({
@@ -45,6 +49,8 @@ export function Sidebar({
   onConfigChange,
   corpus,
   onCorpusChange,
+  selectedFile,
+  onSelectFile,
 }: SidebarProps) {
   const pathname = usePathname();
 
@@ -59,7 +65,9 @@ export function Sidebar({
 
   // Uploading state
   const [uploadLoading, setUploadLoading] = useState(false);
-  const [uploadMsg, setUploadMsg] = useState<string | null>(null);
+  const [deletingFile, setDeletingFile] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   const activeThresholds = config?.active ?? {
     gate_a_threshold: 0.45,
@@ -77,7 +85,7 @@ export function Sidebar({
     setHealthLoading(true);
     setHealthMsg(null);
     try {
-      const res = await checkHealth();
+      const res = await checkHealth(true);
       setHealthMsg({ ok: res.llm_connected, text: res.llm_message });
     } catch (err) {
       setHealthMsg({ ok: false, text: String(err) });
@@ -91,7 +99,7 @@ export function Sidebar({
       const updated = await updateConfig({ [key]: val });
       onConfigChange(updated);
     } catch (err) {
-      console.error("Config update failed:", err);
+      console.warn("Config update failed:", err);
     }
   };
 
@@ -100,25 +108,103 @@ export function Sidebar({
       const updated = await updateConfig({ reset_to_defaults: true });
       onConfigChange(updated);
     } catch (err) {
-      console.error("Reset failed:", err);
+      console.warn("Reset failed:", err);
+    }
+  };
+
+  const processFiles = async (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList);
+    if (!incoming.length) return;
+
+    const supported = incoming.filter((f) => /\.(pdf|docx|md|txt)$/i.test(f.name));
+    if (!supported.length) {
+      setUploadStatus({
+        ok: false,
+        text: "Unsupported file type. Please choose .pdf, .docx, .md, or .txt files.",
+      });
+      return;
+    }
+
+    const prevCount = corpus?.passage_count ?? 0;
+    setUploadLoading(true);
+    setUploadStatus(null);
+    try {
+      const updatedCorpus = await uploadDocuments(supported);
+      onCorpusChange(updatedCorpus);
+      const added = updatedCorpus.passage_count - prevCount;
+      const deltaNote =
+        added > 0
+          ? ` (+${added} passage${added === 1 ? "" : "s"})`
+          : " (if scanned PDF, note image-only pages have no selectable text)";
+      setUploadStatus({
+        ok: true,
+        text: `Indexed ${supported.length} file(s) · ${updatedCorpus.passage_count} total passages${deltaNote}.`,
+      });
+    } catch (err) {
+      setUploadStatus({
+        ok: false,
+        text: `Ingest failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setUploadLoading(false);
     }
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files || !files.length) return;
+    if (files && files.length) {
+      await processFiles(files);
+    }
+    e.target.value = "";
+  };
 
+  const handleRebuildIndex = async () => {
     setUploadLoading(true);
-    setUploadMsg(null);
+    setUploadStatus(null);
     try {
-      const updatedCorpus = await uploadDocuments(files);
+      const updatedCorpus = await resetCorpus();
       onCorpusChange(updatedCorpus);
-      setUploadMsg(`Indexed ${files.length} file(s) into '${updatedCorpus.collection_name}'.`);
+      setUploadStatus({
+        ok: true,
+        text: `Rebuilt index · ${updatedCorpus.passage_count} passages in '${updatedCorpus.collection_name}'.`,
+      });
     } catch (err) {
-      setUploadMsg(`Ingest failed: ${err}`);
+      setUploadStatus({
+        ok: false,
+        text: `Rebuild failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
     } finally {
       setUploadLoading(false);
     }
+  };
+
+  const handleDeleteFile = async (filename: string) => {
+    setDeletingFile(filename);
+    setUploadStatus(null);
+    try {
+      const updatedCorpus = await deleteCorpusFile(filename);
+      onCorpusChange(updatedCorpus);
+      if (selectedFile === filename) {
+        onSelectFile?.(null);
+      }
+      setUploadStatus({
+        ok: true,
+        text: `Removed '${filename}' · ${updatedCorpus.passage_count} total passages remaining.`,
+      });
+    } catch (err) {
+      setUploadStatus({
+        ok: false,
+        text: `Remove failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setDeletingFile(null);
+    }
+  };
+
+  const formatBytes = (bytes: number) => {
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${bytes} B`;
   };
 
   return (
@@ -404,9 +490,35 @@ export function Sidebar({
               Upload PDF, DOCX, MD, or TXT documents to <code className="text-white font-mono">data/raw/</code> and rebuild index:
             </p>
 
-            <label className="flex flex-col items-center justify-center p-4 border border-dashed border-[var(--color-border)] hover:border-[var(--color-accent)] rounded-lg cursor-pointer bg-[var(--color-surface-3)] hover:bg-[var(--color-surface-2)] transition-all">
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!uploadLoading) setIsDragging(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(false);
+                if (!uploadLoading && e.dataTransfer.files?.length) {
+                  void processFiles(e.dataTransfer.files);
+                }
+              }}
+              className={`flex flex-col items-center justify-center p-4 border border-dashed rounded-lg cursor-pointer transition-all ${
+                isDragging
+                  ? "border-[var(--color-accent)] bg-[rgba(124,140,255,0.12)]"
+                  : "border-[var(--color-border)] hover:border-[var(--color-accent)] bg-[var(--color-surface-3)] hover:bg-[var(--color-surface-2)]"
+              }`}
+            >
               <Upload className="w-5 h-5 text-[var(--color-accent)] mb-1" />
-              <span className="text-[11px] font-semibold text-white">Choose files to index</span>
+              <span className="text-[11px] font-semibold text-white">
+                {isDragging ? "Drop files to ingest" : "Click or drag files to index"}
+              </span>
               <span className="text-[10px] text-[var(--color-text-faint)]">.pdf, .docx, .md, .txt</span>
               <input
                 type="file"
@@ -421,18 +533,92 @@ export function Sidebar({
             {uploadLoading && (
               <div className="flex items-center gap-1.5 text-xs text-[var(--color-accent)] animate-pulse">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Chunking & embedding into ChromaDB...</span>
+                <span>Uploading, chunking &amp; embedding into ChromaDB...</span>
               </div>
             )}
 
-            {uploadMsg && (
-              <p className="text-[11px] text-[var(--color-pass)] font-mono">{uploadMsg}</p>
+            {uploadStatus && (
+              <div
+                className={`p-2 rounded text-[11px] font-mono flex items-start gap-1.5 border ${
+                  uploadStatus.ok
+                    ? "bg-[rgba(52,211,153,0.1)] text-[var(--color-pass)] border-[rgba(52,211,153,0.25)]"
+                    : "bg-[rgba(248,113,113,0.1)] text-[var(--color-fail)] border-[rgba(248,113,113,0.25)]"
+                }`}
+              >
+                {uploadStatus.ok ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                )}
+                <span className="break-words">{uploadStatus.text}</span>
+              </div>
+            )}
+
+            {corpus?.files && corpus.files.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-faint)] block">
+                  Source Files ({corpus.files.length})
+                </span>
+                <div className="max-h-32 overflow-y-auto space-y-1 pr-1">
+                  {corpus.files.map((f) => {
+                    const isDeleting = deletingFile === f.filename;
+                    const isSelected = selectedFile === f.filename;
+                    return (
+                      <div
+                        key={f.filename}
+                        className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded text-[10px] font-mono group border transition-colors ${
+                          isSelected
+                            ? "bg-[rgba(124,140,255,0.14)] border-[var(--color-accent)]"
+                            : "bg-[var(--color-surface-3)] border-transparent hover:border-[var(--color-border-strong)]"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectFile?.(isSelected ? null : f.filename)}
+                          className="flex items-center gap-1.5 min-w-0 flex-1 text-left text-[var(--color-text)] hover:text-white cursor-pointer"
+                          title={`Click to preview ${f.filename}`}
+                        >
+                          <FileText className="w-3 h-3 text-[var(--color-accent)] shrink-0" />
+                          <span className="truncate">{f.filename}</span>
+                        </button>
+                        <span className="text-[var(--color-text-faint)] shrink-0">
+                          {formatBytes(f.size_bytes)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteFile(f.filename)}
+                          disabled={uploadLoading || Boolean(deletingFile)}
+                          aria-label={`Remove ${f.filename}`}
+                          title={`Remove ${f.filename}`}
+                          className="p-0.5 rounded text-[var(--color-text-faint)] hover:text-[var(--color-fail)] hover:bg-[rgba(248,113,113,0.14)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                        >
+                          {isDeleting ? (
+                            <Loader2 className="w-3 h-3 animate-spin text-[var(--color-fail)]" />
+                          ) : (
+                            <X className="w-3 h-3" />
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
             <div className="pt-2 border-t border-[var(--color-border)] flex items-center justify-between font-mono text-[11px]">
               <span className="text-[var(--color-text-muted)]">Indexed Passages:</span>
               <span className="text-[var(--color-pass)] font-bold">{corpus?.passage_count ?? 6}</span>
             </div>
+
+            <button
+              type="button"
+              onClick={handleRebuildIndex}
+              disabled={uploadLoading}
+              className="w-full py-1.5 px-3 rounded bg-[var(--color-surface-3)] border border-[var(--color-border)] hover:border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-white text-[11px] flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Rebuild Index</span>
+            </button>
           </div>
         )}
       </div>
