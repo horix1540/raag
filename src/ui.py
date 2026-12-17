@@ -261,6 +261,67 @@ header[data-testid="stHeader"] {
     border-color: rgba(99, 102, 241, 0.65) !important;
     background-color: var(--surface-3) !important;
 }
+[data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stHorizontalBlock"] button {
+    padding: 0.3rem 0.5rem !important;
+    min-height: 2rem !important;
+    font-size: 0.74rem !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    justify-content: flex-start !important;
+}
+[data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stHorizontalBlock"] button p {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    margin: 0 !important;
+}
+
+/* Inline Document Preview Space */
+.doc-preview-hdr {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.7rem 0.9rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    margin-bottom: 0.5rem;
+}
+.doc-preview-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: rgba(124, 140, 255, 0.14);
+    border: 1px solid rgba(124, 140, 255, 0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.doc-preview-title {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+.doc-preview-ext {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    padding: 0.1rem 0.4rem;
+    border-radius: 5px;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    color: var(--accent);
+}
+.doc-preview-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.71rem;
+    color: var(--text-muted);
+    margin-top: 0.1rem;
+}
 
 /* Native widget restyling: Inputs */
 .stTextInput > div > div {

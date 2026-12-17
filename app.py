@@ -126,11 +126,230 @@ def _delete_raw_document(filename: str, raw_dir: Path = RAW_DIR):
     return ingest_report
 
 
+@st.cache_data(show_spinner=False)
+def _load_preview_data(file_path_str: str, mtime: float, size: int) -> dict:  # noqa: ARG001
+    """Load extracted RAG text and page count for a staged corpus document."""
+    from src.ingest import _load_one
+
+    target = Path(file_path_str)
+    is_pdf = target.suffix.lower() == ".pdf"
+    docs = _load_one(target)
+    if is_pdf and docs:
+        extracted = "\n\n".join(
+            f"--- Page {d.metadata.get('page', idx + 1)} ---\n{d.page_content}"
+            for idx, d in enumerate(docs)
+        )
+    else:
+        extracted = "\n\n".join(d.page_content for d in docs)
+    return {
+        "page_count": len(docs),
+        "total_chars": len(extracted),
+        "extracted_text": extracted,
+    }
+
+
+@st.cache_data(show_spinner=False)
+def _render_pdf_page_png(
+    file_path_str: str, mtime: float, size: int, page_index: int, scale: float = 1.6  # noqa: ARG001
+) -> tuple[int, bytes]:
+    """Render one PDF page to PNG bytes via pypdfium2."""
+    import io
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(file_path_str)
+    total_pages = len(doc)
+    idx = max(0, min(page_index, max(total_pages - 1, 0)))
+    pil_img = doc[idx].render(scale=scale).to_pil()
+    buf = io.BytesIO()
+    pil_img.save(buf, format="PNG")
+    return total_pages, buf.getvalue()
+
+
+def _render_document_preview_pane() -> None:
+    """Render the inline Document Preview space when a sidebar file is clicked."""
+    selected = st.session_state.get("selected_preview_doc")
+    if not selected:
+        return
+
+    base_dir = RAW_DIR.resolve()
+    safe_name = Path(selected).name
+    target = (base_dir / safe_name).resolve()
+    if not safe_name or safe_name != selected or target.parent != base_dir or not target.is_file():
+        st.session_state["selected_preview_doc"] = None
+        return
+
+    stat = target.stat()
+    ext = target.suffix.lower().lstrip(".")
+    is_pdf = ext == "pdf"
+    size_label = _format_file_size(stat.st_size)
+
+    try:
+        meta = _load_preview_data(str(target), stat.st_mtime, stat.st_size)
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"Failed to load preview for `{safe_name}`: {exc}")
+        return
+
+    if st.session_state.get("preview_mode") not in ("pdf", "text"):
+        st.session_state["preview_mode"] = "pdf" if is_pdf else "text"
+    if not is_pdf:
+        st.session_state["preview_mode"] = "text"
+
+    with st.container(border=True):
+        h_left, h_right = st.columns([0.56, 0.44], gap="small")
+        with h_left:
+            unit_label = "text page(s)" if is_pdf else "section(s)"
+            st.html(
+                f"<div class='doc-preview-hdr'>"
+                f"<div class='doc-preview-icon'>{ui.icon_svg('file-text', 16, 1.6, ui.ACCENT)}</div>"
+                f"<div style='min-width:0'>"
+                f"<div class='doc-preview-title'>"
+                f"<span>{escape(safe_name)}</span>"
+                f"<span class='doc-preview-ext'>{escape(ext.upper())}</span>"
+                f"</div>"
+                f"<div class='doc-preview-meta'>"
+                f"{size_label} · {meta['page_count']} {unit_label} · {meta['total_chars']:,} chars extracted"
+                f"</div>"
+                f"</div>"
+                f"</div>"
+            )
+        with h_right:
+            st.html("<div style='height:0.35rem'></div>")
+            if is_pdf:
+                b_pdf, b_txt, b_dl, b_close = st.columns([0.29, 0.29, 0.26, 0.16], gap="small")
+                with b_pdf:
+                    if st.button(
+                        "👁️ PDF View",
+                        key="preview_mode_pdf",
+                        type="primary" if st.session_state["preview_mode"] == "pdf" else "secondary",
+                        use_container_width=True,
+                    ):
+                        st.session_state["preview_mode"] = "pdf"
+                        st.rerun()
+                with b_txt:
+                    if st.button(
+                        "📄 RAG Text",
+                        key="preview_mode_text",
+                        type="primary" if st.session_state["preview_mode"] == "text" else "secondary",
+                        use_container_width=True,
+                    ):
+                        st.session_state["preview_mode"] = "text"
+                        st.rerun()
+            else:
+                _, b_dl, b_close = st.columns([0.52, 0.30, 0.18], gap="small")
+
+            with b_dl:
+                st.download_button(
+                    "⬇ Open",
+                    data=target.read_bytes(),
+                    file_name=safe_name,
+                    key=f"dl_doc_{safe_name}",
+                    use_container_width=True,
+                )
+            with b_close:
+                if st.button("✕", key="close_preview_pane", help="Close document viewer", use_container_width=True):
+                    st.session_state["selected_preview_doc"] = None
+                    st.rerun()
+
+        # Body: Visual PDF View vs RAG Extracted Text
+        if is_pdf and st.session_state["preview_mode"] == "pdf":
+            try:
+                cur_page = max(1, int(st.session_state.get("preview_page", 1)))
+                zoom_pct = int(st.session_state.get("preview_zoom", 100))
+                scale = max(0.8, min(2.4, zoom_pct / 100.0 * 1.5))
+                total_pages, main_png = _render_pdf_page_png(
+                    str(target), stat.st_mtime, stat.st_size, cur_page - 1, scale=scale
+                )
+                if cur_page > total_pages:
+                    cur_page = total_pages
+                    st.session_state["preview_page"] = cur_page
+
+                c_prev, c_pg, c_next, c_zout, c_zlbl, c_zin = st.columns(
+                    [0.14, 0.24, 0.14, 0.12, 0.18, 0.18], gap="small"
+                )
+                with c_prev:
+                    if st.button("◀ Prev", disabled=cur_page <= 1, key="pdf_prev_btn", use_container_width=True):
+                        st.session_state["preview_page"] = cur_page - 1
+                        st.rerun()
+                with c_pg:
+                    picked_page = st.number_input(
+                        f"Page (1–{total_pages})",
+                        min_value=1,
+                        max_value=max(total_pages, 1),
+                        value=cur_page,
+                        step=1,
+                        label_visibility="collapsed",
+                        key="pdf_page_input",
+                    )
+                    if int(picked_page) != cur_page:
+                        st.session_state["preview_page"] = int(picked_page)
+                        st.rerun()
+                with c_next:
+                    if st.button("Next ▶", disabled=cur_page >= total_pages, key="pdf_next_btn", use_container_width=True):
+                        st.session_state["preview_page"] = cur_page + 1
+                        st.rerun()
+                with c_zout:
+                    if st.button("−", disabled=zoom_pct <= 60, key="pdf_zoom_out", use_container_width=True):
+                        st.session_state["preview_zoom"] = zoom_pct - 20
+                        st.rerun()
+                with c_zlbl:
+                    st.html(
+                        f"<div style='text-align:center;font-family:JetBrains Mono,monospace;"
+                        f"font-size:0.75rem;color:var(--text-muted);padding-top:0.45rem'>"
+                        f"{cur_page} / {total_pages} · {zoom_pct}%</div>"
+                    )
+                with c_zin:
+                    if st.button("＋", disabled=zoom_pct >= 160, key="pdf_zoom_in", use_container_width=True):
+                        st.session_state["preview_zoom"] = zoom_pct + 20
+                        st.rerun()
+
+                rail_col, view_col = st.columns([0.22, 0.78], gap="medium")
+                with rail_col:
+                    win_start = max(1, cur_page - 2)
+                    win_end = min(total_pages, win_start + 4)
+                    win_start = max(1, win_end - 4)
+                    for pnum in range(win_start, win_end + 1):
+                        _, thumb_png = _render_pdf_page_png(
+                            str(target), stat.st_mtime, stat.st_size, pnum - 1, scale=0.38
+                        )
+                        st.image(thumb_png, use_container_width=True)
+                        if st.button(
+                            f"Page {pnum}",
+                            key=f"thumb_p_{pnum}",
+                            type="primary" if pnum == cur_page else "secondary",
+                            use_container_width=True,
+                        ):
+                            st.session_state["preview_page"] = pnum
+                            st.rerun()
+                with view_col:
+                    st.image(main_png, use_container_width=True)
+            except ImportError:
+                import base64
+
+                b64 = base64.b64encode(target.read_bytes()).decode("ascii")
+                st.html(
+                    f"<embed src='data:application/pdf;base64,{b64}' "
+                    f"type='application/pdf' width='100%' height='580px' "
+                    f"style='border-radius:8px;border:1px solid var(--border);' />"
+                )
+        else:
+            if meta["extracted_text"].strip():
+                lang = "markdown" if ext == "md" else None
+                st.code(meta["extracted_text"], language=lang, height=460)
+            else:
+                st.warning(
+                    "No selectable text extracted. This file appears to contain scanned images or empty pages — switch to **PDF View** to inspect the visual pages."
+                )
+
+
 def _sidebar() -> dict:
     for key, value in CALIBRATED.items():
         st.session_state.setdefault(f"cfg_{key}", value)
     st.session_state.setdefault("ambient_effects", True)
     st.session_state.setdefault("uploader_key", 0)
+    st.session_state.setdefault("selected_preview_doc", None)
+    st.session_state.setdefault("preview_mode", "pdf")
+    st.session_state.setdefault("preview_page", 1)
+    st.session_state.setdefault("preview_zoom", 100)
 
     with st.sidebar:
         st.html("<div class='sidebar-sec-label'>Navigation</div>")
@@ -288,15 +507,24 @@ def _sidebar() -> dict:
                     col_name, col_del = st.columns([0.78, 0.22], gap="small")
                     with col_name:
                         size_label = _format_file_size(doc_path.stat().st_size)
-                        st.html(
-                            f"<div style='font-family:JetBrains Mono,monospace;font-size:0.74rem;"
-                            f"color:var(--text);padding:0.35rem 0;white-space:nowrap;"
-                            f"overflow:hidden;text-overflow:ellipsis;' "
-                            f"title='{escape(doc_path.name)} ({size_label})'>"
-                            f"📄 {escape(doc_path.name)} "
-                            f"<span style='color:var(--text-muted);font-size:0.68rem;'>({size_label})</span>"
-                            f"</div>"
-                        )
+                        is_selected = st.session_state.get("selected_preview_doc") == doc_path.name
+                        icon_lbl = "👁️" if is_selected else "📄"
+                        if st.button(
+                            f"{icon_lbl} {doc_path.name} · {size_label}",
+                            key=f"open_doc_{doc_path.name}",
+                            type="primary" if is_selected else "secondary",
+                            help=f"Click to open {doc_path.name} preview",
+                            use_container_width=True,
+                        ):
+                            if is_selected:
+                                st.session_state["selected_preview_doc"] = None
+                            else:
+                                st.session_state["selected_preview_doc"] = doc_path.name
+                                st.session_state["preview_page"] = 1
+                                st.session_state["preview_mode"] = (
+                                    "pdf" if doc_path.suffix.lower() == ".pdf" else "text"
+                                )
+                            st.rerun()
                     with col_del:
                         if st.button(
                             "✕",
@@ -307,6 +535,8 @@ def _sidebar() -> dict:
                             try:
                                 with st.spinner(f"Removing {doc_path.name} & rebuilding index…"):
                                     del_report = _delete_raw_document(doc_path.name, RAW_DIR)
+                                if st.session_state.get("selected_preview_doc") == doc_path.name:
+                                    st.session_state["selected_preview_doc"] = None
                                 st.session_state["last_ingest_report"] = del_report
                                 st.session_state["last_deleted_doc"] = doc_path.name
                                 st.rerun()
@@ -905,6 +1135,7 @@ def main() -> None:
     if raw_res is None:
         ui.pipeline_strip(None, baseline=opts["baseline"], prompt_only=opts["prompt_only"])
         _intro()
+        _render_document_preview_pane()
         _index_status(opts["index_slot"])
         return
 
@@ -944,6 +1175,7 @@ def main() -> None:
     with tab_telemetry:
         _tab_telemetry(primary)
 
+    _render_document_preview_pane()
     _index_status(opts["index_slot"])
 
 

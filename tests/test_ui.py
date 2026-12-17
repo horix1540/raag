@@ -184,3 +184,26 @@ def test_sidebar_lists_and_deletes_uploaded_documents(tmp_path, monkeypatch):
     assert (tmp_path / "beta.md").exists()
     del_keys_after = [b.key for b in at.button if str(b.key).startswith("del_doc_")]
     assert del_keys_after == ["del_doc_beta.md"]
+
+
+def test_clicking_uploaded_document_opens_and_closes_preview(tmp_path, monkeypatch):
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    import src.config as cfg
+
+    (tmp_path / "sample_notes.md").write_text("# Course Notes\nHello RAG Studio.", encoding="utf-8")
+    monkeypatch.setattr(cfg, "RAW_DIR", tmp_path)
+
+    app_path = Path(__file__).resolve().parent.parent / "app.py"
+    at = AppTest.from_file(str(app_path), default_timeout=20).run()
+    assert not at.exception
+    assert "open_doc_sample_notes.md" in [b.key for b in at.button]
+
+    at.button(key="open_doc_sample_notes.md").click().run()
+    assert not at.exception
+    assert "close_preview_pane" in [b.key for b in at.button]
+    assert any("Hello RAG Studio." in c.value for c in at.code)
+
+    at.button(key="close_preview_pane").click().run()
+    assert not at.exception
+    assert "close_preview_pane" not in [b.key for b in at.button]
