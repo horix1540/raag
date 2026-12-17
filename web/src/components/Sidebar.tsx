@@ -208,7 +208,7 @@ export function Sidebar({
   };
 
   return (
-    <aside className="w-full lg:w-72 shrink-0 border-r border-[var(--color-border)] bg-[var(--color-surface-1)] p-4 space-y-6 text-xs">
+    <aside className="w-full lg:w-72 shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--color-border)] bg-[var(--color-surface-1)] py-5 px-4 lg:py-6 lg:pl-0 lg:pr-6 space-y-6 text-xs">
       {/* Navigation Section */}
       <div className="space-y-1.5">
         <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-faint)] mb-2">

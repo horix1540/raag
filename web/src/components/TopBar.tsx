@@ -25,7 +25,7 @@ export function TopBar({ health, passageCount, activeArm = "Guarded (2-Gate)" }:
   const passages = passageCount ?? health?.passage_count ?? 6;
 
   return (
-    <header className="border-b border-[var(--color-border)] bg-[var(--color-surface-1)] sticky top-0 z-40 px-4 lg:px-8 py-3">
+    <header className="border-b border-[var(--color-border)] bg-[var(--color-surface-1)] sticky top-0 z-40 px-4 sm:px-6 lg:px-8 py-3.5">
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
         {/* Left: Brand Wordmark */}
         <div className="flex items-center gap-3">

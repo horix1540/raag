@@ -56,7 +56,7 @@ export function DiagnosticSamples({ onSelect, disabled }: DiagnosticSamplesProps
   };
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between text-xs">
         <span className="font-semibold uppercase tracking-wider text-[var(--color-text-faint)]">
           Diagnostic Sample Queries
@@ -66,17 +66,17 @@ export function DiagnosticSamples({ onSelect, disabled }: DiagnosticSamplesProps
         </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {SAMPLE_QUERIES.map((sample) => (
           <button
             key={sample.tag}
             type="button"
             disabled={disabled}
             onClick={() => onSelect(sample.question)}
-            className="ink-card text-left p-3 hover:border-[var(--color-accent)] group transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)] flex flex-col justify-between"
+            className="ink-card text-left p-4 hover:border-[var(--color-accent)] group transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)] flex flex-col justify-between gap-2"
           >
             <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
                 <div className="flex items-center gap-1.5">
                   {getIcon(sample.expected)}
                   <span

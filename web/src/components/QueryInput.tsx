@@ -39,13 +39,13 @@ export function QueryInput({ value, onChange, onSubmit, isLoading }: QueryInputP
   return (
     <form onSubmit={handleSubmit} className="w-full">
       <div
-        className={`relative flex items-center w-full rounded-xl bg-[var(--color-surface-2)] border transition-all ${
+        className={`flex items-center gap-2 w-full pl-4 pr-2 py-1.5 rounded-2xl bg-[var(--color-surface-2)] border transition-all ${
           isFocused
-            ? "border-[var(--color-accent)] shadow-[0_0_0_2px_rgba(124,140,255,0.2)]"
+            ? "border-[var(--color-accent)] shadow-[0_0_0_3px_rgba(124,140,255,0.2)]"
             : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
         }`}
       >
-        <div className="pl-4 text-[var(--color-text-faint)]">
+        <div className="text-[var(--color-text-faint)] shrink-0">
           <Search className="w-4 h-4" />
         </div>
 
@@ -58,12 +58,12 @@ export function QueryInput({ value, onChange, onSubmit, isLoading }: QueryInputP
           onBlur={() => setIsFocused(false)}
           placeholder="Ask a question against indexed documents... (press / to focus)"
           disabled={isLoading}
-          className="w-full py-3.5 pl-3 pr-28 bg-transparent text-sm text-[var(--color-text)] placeholder-[var(--color-text-faint)] focus:outline-none disabled:opacity-50"
+          className="flex-1 min-w-0 py-2.5 px-2 bg-transparent text-sm text-[var(--color-text)] placeholder-[var(--color-text-faint)] focus:outline-none disabled:opacity-50"
         />
 
-        <div className="absolute right-2 flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {!isFocused && !value && (
-            <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono font-medium text-[var(--color-text-faint)] bg-[var(--color-surface-3)] border border-[var(--color-border)] rounded shadow-sm">
+            <kbd className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono font-medium text-[var(--color-text-faint)] bg-[var(--color-surface-3)] border border-[var(--color-border)] rounded shadow-sm">
               /
             </kbd>
           )}
@@ -71,7 +71,7 @@ export function QueryInput({ value, onChange, onSubmit, isLoading }: QueryInputP
           <button
             type="submit"
             disabled={!value.trim() || isLoading}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--color-accent)] text-[#0B0D12] hover:bg-[#929fff] disabled:opacity-40 disabled:hover:bg-[var(--color-accent)] disabled:cursor-not-allowed transition-all shadow-[0_1px_8px_rgba(124,140,255,0.2)] cursor-pointer"
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[var(--color-accent)] text-[#0B0D12] hover:bg-[#929fff] disabled:opacity-40 disabled:hover:bg-[var(--color-accent)] disabled:cursor-not-allowed transition-all shadow-[0_1px_8px_rgba(124,140,255,0.2)] cursor-pointer"
           >
             {isLoading ? (
               <>

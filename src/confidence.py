@@ -71,6 +71,8 @@ class GateAResult:
     llm_relevancy: float | None = None
     llm_reason: str = ""
     latency_ms: float = 0.0
+    threshold: float | None = None
+    max_relevancy: float = 0.0
 
 
 @dataclass
@@ -84,6 +86,8 @@ class GateBResult:
     llm_faithfulness: float | None = None
     llm_reason: str = ""
     latency_ms: float = 0.0
+    threshold: float | None = None
+    max_relevancy: float = 0.0
 
     @property
     def conflicts(self) -> list[ClaimScore]:
@@ -189,12 +193,27 @@ class ConfidenceEvaluator:
                 mean_similarity=0.0,
                 similarity_margin=0.0,
                 latency_ms=(time.perf_counter() - t0) * 1000,
+                threshold=self.cfg.gate_a_threshold,
             )
 
-        rerank, per_chunk = 0.0, []
+        rerank, per_chunk, max_rel = 0.0, [], 0.0
         if self._use_nli():
-            rerank, per_chunk = get_rerank_scorer().contextual_relevancy(
-                retrieval.query, contexts
+            if retrieval.chunks and all(c.rerank_score is not None for c in retrieval.chunks):
+                per_chunk = [float(c.rerank_score) for c in retrieval.chunks if c.rerank_score is not None]
+                ranked = sorted(per_chunk, reverse=True)
+                rerank = float(sum(ranked[:2]) / min(2, len(ranked)))
+                max_rel = float(ranked[0])
+            else:
+                rerank, per_chunk = get_rerank_scorer().contextual_relevancy(
+                    retrieval.query, contexts
+                )
+                max_rel = float(max(per_chunk)) if per_chunk else 0.0
+            log.info(
+                "Gate A score=%.4f max=%.4f threshold=%.2f per_chunk=%s",
+                rerank,
+                max_rel,
+                self.cfg.gate_a_threshold,
+                [round(s, 4) for s in per_chunk],
             )
 
         llm_rel, llm_reason = None, ""
@@ -219,6 +238,8 @@ class ConfidenceEvaluator:
             llm_relevancy=llm_rel,
             llm_reason=llm_reason,
             latency_ms=(time.perf_counter() - t0) * 1000,
+            threshold=self.cfg.gate_a_threshold,
+            max_relevancy=max_rel,
         )
 
 
@@ -255,6 +276,7 @@ class ConfidenceEvaluator:
             llm_faithfulness=llm_faith,
             llm_reason=llm_reason,
             latency_ms=(time.perf_counter() - t0) * 1000,
+            threshold=self.cfg.gate_b_threshold,
         )
 
     def combine(self, gate_a: GateAResult, gate_b: GateBResult | None) -> float:

@@ -59,23 +59,23 @@ def _style_chart(chart: alt.Chart) -> alt.Chart:
         chart.configure_view(stroke="transparent", fill="transparent")
         .configure_axis(
             gridColor="rgba(255, 255, 255, 0.06)",
-            gridDash=[2, 2],
+            gridDash=[2, 3],
             domainColor="rgba(255, 255, 255, 0.12)",
             tickColor="rgba(255, 255, 255, 0.12)",
             labelColor="#8B93A5",
             labelFont="JetBrains Mono, monospace",
             labelFontSize=11,
             titleColor="#8B93A5",
-            titleFont="Geist, Inter, sans-serif",
+            titleFont="Inter, -apple-system, sans-serif",
             titleFontSize=12,
             titleFontWeight=600,
         )
         .configure_legend(
             labelColor="#E8EAF0",
-            labelFont="Geist, Inter, sans-serif",
+            labelFont="Inter, -apple-system, sans-serif",
             labelFontSize=11,
             titleColor="#8B93A5",
-            titleFont="Geist, Inter, sans-serif",
+            titleFont="Inter, -apple-system, sans-serif",
             titleFontSize=11,
             titleFontWeight=600,
         )

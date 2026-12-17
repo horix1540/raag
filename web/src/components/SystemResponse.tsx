@@ -65,9 +65,9 @@ export function SystemResponse({
   };
 
   return (
-    <div className="ink-card p-4 bg-[var(--color-surface-1)] space-y-4">
+    <div className="ink-card p-5 bg-[var(--color-surface-1)] space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-[var(--color-border)] text-xs">
+      <div className="flex items-center justify-between pb-3.5 border-b border-[var(--color-border)] text-xs">
         <div className="flex items-center gap-2 font-semibold text-[var(--color-text-faint)] uppercase tracking-wider">
           <FileText className="w-4 h-4 text-[var(--color-text-muted)]" />
           <span>System Response</span>

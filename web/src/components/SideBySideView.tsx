@@ -16,9 +16,9 @@ export function SideBySideView({ guarded, baseline }: SideBySideViewProps) {
         <span>⚖️ Side-by-Side Arm Comparison: Guarded Pipeline vs. Baseline Control</span>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Col 1: Guarded Arm */}
-        <div className="ink-card p-4 bg-[var(--color-surface-1)] space-y-3">
+        <div className="ink-card p-5 bg-[var(--color-surface-1)] space-y-4">
           <div className="flex items-center justify-between pb-2 border-b border-[var(--color-border)]">
             <div className="flex items-center gap-2 font-semibold text-sm text-[var(--color-pass)]">
               <Shield className="w-4 h-4" />
@@ -44,7 +44,7 @@ export function SideBySideView({ guarded, baseline }: SideBySideViewProps) {
         </div>
 
         {/* Col 2: Baseline Arm */}
-        <div className="ink-card p-4 bg-[var(--color-surface-1)] space-y-3">
+        <div className="ink-card p-5 bg-[var(--color-surface-1)] space-y-4">
           <div className="flex items-center justify-between pb-2 border-b border-[var(--color-border)]">
             <div className="flex items-center gap-2 font-semibold text-sm text-[var(--color-warn)]">
               <AlertTriangle className="w-4 h-4" />

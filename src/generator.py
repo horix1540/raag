@@ -29,6 +29,7 @@ Rules you must follow:
 3. Do not speculate, do not fill gaps, and do not add plausible-sounding detail.
 4. Keep the answer under four sentences.
 5. Cite the passage numbers you used in square brackets, e.g. [1] or [2][3].
+6. If retrieved passages contain conflicting or differing values for a fact (e.g. different IDs, dates, or figures), mention all values found, stating each value in its own short sentence or bullet with its citation rather than picking only one.
 """
 
 USER_PROMPT = """Context passages:

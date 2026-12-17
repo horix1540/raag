@@ -43,10 +43,10 @@ export function KPICards({
     (gate_a.latency_ms || 0) + (gate_b?.latency_ms || 0);
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
       {/* 1. Gate A Relevance */}
-      <div className="ink-card p-3.5 bg-[var(--color-surface-1)]">
-        <div className="flex items-center justify-between text-xs text-[var(--color-text-faint)] mb-1">
+      <div className="ink-card p-4 bg-[var(--color-surface-1)]">
+        <div className="flex items-center justify-between text-xs text-[var(--color-text-faint)] mb-1.5">
           <span className="font-semibold uppercase tracking-wider">Gate A · Relevance</span>
           <Activity className="w-3.5 h-3.5" style={{ color: gaColor }} />
         </div>
@@ -59,8 +59,8 @@ export function KPICards({
       </div>
 
       {/* 2. Gate B Support */}
-      <div className="ink-card p-3.5 bg-[var(--color-surface-1)]">
-        <div className="flex items-center justify-between text-xs text-[var(--color-text-faint)] mb-1">
+      <div className="ink-card p-4 bg-[var(--color-surface-1)]">
+        <div className="flex items-center justify-between text-xs text-[var(--color-text-faint)] mb-1.5">
           <span className="font-semibold uppercase tracking-wider">Gate B · Support</span>
           <FileCheck className="w-3.5 h-3.5" style={{ color: gbColor }} />
         </div>
@@ -73,8 +73,8 @@ export function KPICards({
       </div>
 
       {/* 3. Composite */}
-      <div className="ink-card p-3.5 bg-[var(--color-surface-1)]">
-        <div className="flex items-center justify-between text-xs text-[var(--color-text-faint)] mb-1">
+      <div className="ink-card p-4 bg-[var(--color-surface-1)]">
+        <div className="flex items-center justify-between text-xs text-[var(--color-text-faint)] mb-1.5">
           <span className="font-semibold uppercase tracking-wider">Composite</span>
           <ShieldCheck className="w-3.5 h-3.5" style={{ color: compColor }} />
         </div>
@@ -87,8 +87,8 @@ export function KPICards({
       </div>
 
       {/* 4. Total Latency */}
-      <div className="ink-card p-3.5 bg-[var(--color-surface-1)]">
-        <div className="flex items-center justify-between text-xs text-[var(--color-text-faint)] mb-1">
+      <div className="ink-card p-4 bg-[var(--color-surface-1)]">
+        <div className="flex items-center justify-between text-xs text-[var(--color-text-faint)] mb-1.5">
           <span className="font-semibold uppercase tracking-wider">Total Latency</span>
           <Clock className="w-3.5 h-3.5 text-[var(--color-accent)]" />
         </div>

@@ -213,7 +213,7 @@ async def stream_pipeline_stages(req: QueryRequest) -> AsyncGenerator[str, None]
                 "stage_done",
                 {
                     "stage": "gate_a",
-                    "status": "completed",
+                    "status": "completed" if gate_a.passed else "failed",
                     "score": round(gate_a.score, 3),
                     "passed": gate_a.passed,
                     "latency_ms": round(gate_a.latency_ms, 1),
@@ -230,7 +230,7 @@ async def stream_pipeline_stages(req: QueryRequest) -> AsyncGenerator[str, None]
                 "stage_done",
                 {
                     "stage": "gate_b",
-                    "status": "completed",
+                    "status": "completed" if gate_b.passed else "failed",
                     "score": round(gate_b.score, 3),
                     "passed": gate_b.passed,
                     "latency_ms": round(gate_b.latency_ms, 1),
@@ -289,7 +289,7 @@ async def stream_pipeline_stages(req: QueryRequest) -> AsyncGenerator[str, None]
                 "stage_done",
                 {
                     "stage": "gate_a",
-                    "status": "completed",
+                    "status": "completed" if gate_a.passed else "failed",
                     "score": round(gate_a.score, 3),
                     "passed": gate_a.passed,
                     "latency_ms": round(gate_a.latency_ms, 1),
@@ -323,7 +323,7 @@ async def stream_pipeline_stages(req: QueryRequest) -> AsyncGenerator[str, None]
             gate_b = await loop.run_in_executor(
                 None, lambda: evaluator.gate_b(req.question, gen.answer, retrieval.contexts)
             )
-            yield format_sse("stage_done", {"stage": "gate_b", "status": "completed", "score": round(gate_b.score, 3), "passed": gate_b.passed, "latency_ms": round(gate_b.latency_ms, 1)})
+            yield format_sse("stage_done", {"stage": "gate_b", "status": "completed" if gate_b.passed else "failed", "score": round(gate_b.score, 3), "passed": gate_b.passed, "latency_ms": round(gate_b.latency_ms, 1)})
             await asyncio.sleep(0.01)
 
             composite = evaluator.combine(gate_a, gate_b)

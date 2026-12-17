@@ -224,11 +224,21 @@ def _to_row(result: PipelineResult, run_tag: str | None) -> dict:
             # be silently pooled.
             "thresholds_json": json.dumps(
                 {
-                    "gate_a": cfg.gate_a_threshold,
-                    "gate_b": cfg.gate_b_threshold,
+                    "gate_a": (
+                        result.confidence.gate_a.threshold
+                        if result.confidence.gate_a.threshold is not None
+                        else cfg.gate_a_threshold
+                    ),
+                    "gate_b": (
+                        gb.threshold
+                        if gb and gb.threshold is not None
+                        else cfg.gate_b_threshold
+                    ),
                     "composite": cfg.composite_threshold,
                     "weights": list(cfg.weights),
                     "contradiction_cap": cfg.contradiction_cap,
+                    "nli_premise": cfg.nli_premise,
+                    "nli_hypothesis": cfg.nli_hypothesis,
                 }
             ),
         }

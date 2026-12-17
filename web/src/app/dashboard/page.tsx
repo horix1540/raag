@@ -140,7 +140,7 @@ export default function DashboardPage() {
     <div className="min-h-screen flex flex-col bg-[var(--color-bg)] text-[var(--color-text)]">
       <TopBar />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 lg:p-8 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-6">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -241,7 +241,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex flex-wrap items-center gap-4 border-b border-[var(--color-border)] text-xs font-semibold pb-1">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-[var(--color-border)] text-xs font-semibold">
           {[
             { key: "overview", label: "Live Overview" },
             { key: "audit", label: "M1–M5 Benchmark Audit" },

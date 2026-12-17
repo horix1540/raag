@@ -88,10 +88,49 @@ def _set_sample_question(q: str) -> None:
     st.session_state["submitted"] = q
 
 
+_SUPPORTED_EXTS = {".pdf", ".docx", ".md", ".txt"}
+
+
+def _format_file_size(num_bytes: int) -> str:
+    """Return compact human-readable file size."""
+    if num_bytes < 1024:
+        return f"{num_bytes} B"
+    if num_bytes < 1024 * 1024:
+        return f"{num_bytes / 1024:.1f} KB"
+    return f"{num_bytes / (1024 * 1024):.1f} MB"
+
+
+def _list_raw_documents(raw_dir: Path = RAW_DIR) -> list[Path]:
+    """Return supported source files staged in data/raw/ sorted by name."""
+    if not raw_dir.exists():
+        return []
+    return [
+        p for p in sorted(raw_dir.iterdir()) if p.is_file() and p.suffix.lower() in _SUPPORTED_EXTS
+    ]
+
+
+def _delete_raw_document(filename: str, raw_dir: Path = RAW_DIR):
+    """Safely remove a file from data/raw/ and rebuild the Chroma index."""
+    from src.ingest import build_index_with_report
+
+    base_dir = raw_dir.resolve()
+    safe_name = Path(filename).name
+    if not safe_name or safe_name != filename or safe_name in {".", ".."}:
+        raise ValueError(f"Invalid filename: {filename!r}")
+    target = (base_dir / safe_name).resolve()
+    if target.parent != base_dir or not target.is_file():
+        raise FileNotFoundError(f"Document not found: {safe_name}")
+    target.unlink()
+    _, ingest_report = build_index_with_report(raw_dir, reset=True)
+    _store.clear()
+    return ingest_report
+
+
 def _sidebar() -> dict:
     for key, value in CALIBRATED.items():
         st.session_state.setdefault(f"cfg_{key}", value)
     st.session_state.setdefault("ambient_effects", True)
+    st.session_state.setdefault("uploader_key", 0)
 
     with st.sidebar:
         st.html("<div class='sidebar-sec-label'>Navigation</div>")
@@ -158,9 +197,9 @@ def _sidebar() -> dict:
             )
             settings.confidence.nli_premise = premise
 
-            hyp_opts = ["claim", "claim_clean", "qa_short", "qa"]
+            hyp_opts = ["claim_clean", "claim", "qa_short", "qa"]
             if st.session_state.get("cfg_nli_hypothesis") not in hyp_opts:
-                st.session_state["cfg_nli_hypothesis"] = "claim"
+                st.session_state["cfg_nli_hypothesis"] = CALIBRATED["nli_hypothesis"]
             hyp = st.selectbox(
                 "NLI hypothesis construction",
                 hyp_opts,
@@ -205,16 +244,76 @@ def _sidebar() -> dict:
                 "Add documents to index",
                 type=["pdf", "docx", "md", "txt"],
                 accept_multiple_files=True,
+                key=f"corpus_uploader_{st.session_state['uploader_key']}",
             )
             if uploaded and st.button("Ingest & Rebuild Index", type="primary", use_container_width=True):
-                from src.ingest import build_index
+                from src.ingest import build_index_with_report
 
-                for uf in uploaded:
-                    (RAW_DIR / uf.name).write_bytes(uf.getvalue())
-                with st.spinner("Chunking & embedding documents into ChromaDB…"):
-                    build_index(RAW_DIR, reset=True)
-                    _store.clear()
-                st.success(f"Indexed {len(uploaded)} new file(s) into '{settings.retrieval.collection_name}'.")
+                try:
+                    for uf in uploaded:
+                        (RAW_DIR / uf.name).write_bytes(uf.getvalue())
+                    with st.spinner("Chunking & embedding documents into ChromaDB…"):
+                        _, ingest_report = build_index_with_report(RAW_DIR, reset=True)
+                        _store.clear()
+                    st.session_state["last_ingest_report"] = ingest_report
+                    st.session_state["uploader_key"] += 1
+                    st.rerun()
+                except Exception as exc:  # noqa: BLE001
+                    st.error(f"Ingestion failed: {type(exc).__name__}: {exc}")
+
+            rep_info = st.session_state.get("last_ingest_report")
+            if rep_info is not None:
+                if rep_info.errors:
+                    for err_msg in rep_info.errors:
+                        st.error(f"Ingestion issue: {err_msg}")
+                summary_lines = [
+                    f"- `{f.filename}`: {f.pages_extracted} page(s), {f.chunks} chunk(s)"
+                    + (f" — ERROR: {f.error}" if f.error else "")
+                    for f in rep_info.files
+                ]
+                st.success(
+                    f"Processed {len(rep_info.files)} file(s), {rep_info.total_pages} page(s), "
+                    f"{rep_info.collection_count} total chunks in `{settings.retrieval.collection_name}`.\n"
+                    + "\n".join(summary_lines)
+                )
+
+            deleted_name = st.session_state.pop("last_deleted_doc", None)
+            if deleted_name:
+                st.info(f"Removed `{deleted_name}` and rebuilt index.")
+
+            staged_docs = _list_raw_documents(RAW_DIR)
+            st.caption(f"Uploaded Documents ({len(staged_docs)})")
+            if staged_docs:
+                for doc_path in staged_docs:
+                    col_name, col_del = st.columns([0.78, 0.22], gap="small")
+                    with col_name:
+                        size_label = _format_file_size(doc_path.stat().st_size)
+                        st.html(
+                            f"<div style='font-family:JetBrains Mono,monospace;font-size:0.74rem;"
+                            f"color:var(--text);padding:0.35rem 0;white-space:nowrap;"
+                            f"overflow:hidden;text-overflow:ellipsis;' "
+                            f"title='{escape(doc_path.name)} ({size_label})'>"
+                            f"📄 {escape(doc_path.name)} "
+                            f"<span style='color:var(--text-muted);font-size:0.68rem;'>({size_label})</span>"
+                            f"</div>"
+                        )
+                    with col_del:
+                        if st.button(
+                            "✕",
+                            key=f"del_doc_{doc_path.name}",
+                            help=f"Remove {doc_path.name} from corpus and rebuild index",
+                            use_container_width=True,
+                        ):
+                            try:
+                                with st.spinner(f"Removing {doc_path.name} & rebuilding index…"):
+                                    del_report = _delete_raw_document(doc_path.name, RAW_DIR)
+                                st.session_state["last_ingest_report"] = del_report
+                                st.session_state["last_deleted_doc"] = doc_path.name
+                                st.rerun()
+                            except Exception as exc:  # noqa: BLE001
+                                st.error(f"Delete failed: {type(exc).__name__}: {exc}")
+            else:
+                st.caption("No documents in `data/raw/` yet.")
 
         st.html("<div class='sidebar-sec-label'>Interface Preferences</div>")
         ambient_enabled = st.toggle("Ambient cursor effects", value=st.session_state["ambient_effects"], key="ambient_effects")
@@ -326,10 +425,12 @@ def _run(question: str, opts: dict):
         opts["baseline"],
         opts["prompt_only"],
         opts["compare_both"],
+        _index_count(),
         settings.confidence.gate_a_threshold,
         settings.confidence.gate_b_threshold,
         settings.confidence.composite_threshold,
         settings.llm.provider,
+        settings.llm.generator_model,
         settings.confidence.scorer,
         settings.confidence.nli_premise,
         settings.confidence.nli_hypothesis,
@@ -378,6 +479,26 @@ def _run(question: str, opts: dict):
     return result
 
 
+def _render_retrieved_passages_expander(result) -> None:
+    """Always show retrieved passages with source, page, and scores even when Gate A fails."""
+    a = result.confidence.gate_a
+    chunks = result.retrieval.chunks
+    with st.expander(f"📄 Retrieved Passages ({len(chunks)} chunks)", expanded=not a.passed):
+        if not chunks:
+            st.info("No passages were retrieved from ChromaDB.")
+            return
+        for i, chunk in enumerate(chunks):
+            rel = a.per_chunk_relevance[i] if i < len(a.per_chunk_relevance) else chunk.rerank_score
+            rel_str = f" · Rerank {rel:.3f}" if rel is not None else ""
+            src_name = Path(chunk.source).name if chunk.source != "unknown" else "unknown"
+            page_num = chunk.metadata.get("page")
+            page_str = f" · Page {page_num}" if page_num is not None else ""
+            st.markdown(
+                f"**#{i + 1} · {src_name}{page_str}** — Cosine `{chunk.similarity:.3f}`{rel_str}"
+            )
+            st.caption(chunk.text[:450] + ("…" if len(chunk.text) > 450 else ""))
+
+
 def _render_result_split(result, baseline: bool, prompt_only: bool) -> None:
     """Render the 62/38 result area: Left = System Response & KPIs, Right = Verification Inspector."""
     rep = result.confidence
@@ -387,25 +508,34 @@ def _render_result_split(result, baseline: bool, prompt_only: bool) -> None:
         # 1. Verdict Banner
         if baseline:
             ui.verdict_banner(
-                "answer",
+                "unverified_baseline",
                 f"Baseline control arm active: gates measured (Composite {rep.composite:.2f}) but not enforced.",
             )
         elif prompt_only:
+            banner_key = "abstain_no_context" if rep.verdict == "abstain_no_context" else "unverified_prompt_only"
             ui.verdict_banner(
-                rep.verdict,
-                f"Prompt-only arm (H3 ablation): abstention prompt active; gates measured (Composite {rep.composite:.2f}) "
+                banner_key,
+                rep.explanation
+                if rep.verdict == "abstain_no_context"
+                else f"Prompt-only arm (H3 ablation): abstention prompt active; gates measured (Composite {rep.composite:.2f}) "
                 "but not enforced.",
             )
         else:
             ui.verdict_banner(rep.verdict, rep.explanation)
 
         # 2. Key Metric Cards
+        ga_thresh = rep.gate_a.threshold if rep.gate_a.threshold is not None else settings.confidence.gate_a_threshold
+        gb_thresh = (
+            rep.gate_b.threshold
+            if rep.gate_b and rep.gate_b.threshold is not None
+            else settings.confidence.gate_b_threshold
+        )
         k1, k2, k3, k4 = st.columns(4)
         with k1:
             ui.kpi_card(
                 "Gate A · Relevance",
                 f"{rep.gate_a.score:.3f}",
-                f"Threshold ≥ {settings.confidence.gate_a_threshold:.2f}",
+                f"Threshold ≥ {ga_thresh:.2f}",
                 ui.PASS if rep.gate_a.passed else ui.FAIL,
             )
         with k2:
@@ -414,7 +544,7 @@ def _render_result_split(result, baseline: bool, prompt_only: bool) -> None:
             ui.kpi_card(
                 "Gate B · Support",
                 gb_val,
-                f"Threshold ≥ {settings.confidence.gate_b_threshold:.2f}",
+                f"Threshold ≥ {gb_thresh:.2f}",
                 gb_col,
             )
         with k3:
@@ -460,6 +590,9 @@ def _render_result_split(result, baseline: bool, prompt_only: bool) -> None:
                 )
                 st.write(result.answer)
 
+        # 5. Always-visible Retrieved Passages Expander (even when Gate A fails)
+        _render_retrieved_passages_expander(result)
+
     with right_col:
         # Verification Inspector (Sticky right rail)
         timings = {
@@ -472,13 +605,49 @@ def _render_result_split(result, baseline: bool, prompt_only: bool) -> None:
         st.html(
             ui.verification_inspector_html(
                 gate_a_score=rep.gate_a.score,
-                gate_a_thresh=settings.confidence.gate_a_threshold,
+                gate_a_thresh=ga_thresh,
                 gate_b_score=rep.gate_b.score if rep.gate_b else None,
-                gate_b_thresh=settings.confidence.gate_b_threshold,
+                gate_b_thresh=gb_thresh,
                 composite=rep.composite,
                 composite_thresh=settings.confidence.composite_threshold,
                 timings=timings,
+                gate_a_passed=rep.gate_a.passed,
+                gate_b_passed=(rep.gate_b.passed if rep.gate_b else None),
+                composite_passed=(not rep.abstained and rep.composite >= settings.confidence.composite_threshold),
             )
+        )
+        st.caption(
+            f"Thresholds used: Gate A ≥ {ga_thresh:.2f} · Gate B ≥ {gb_thresh:.2f} · "
+            f"Composite ≥ {settings.confidence.composite_threshold:.2f} "
+            f"(Calibrated defaults: {CALIBRATED['gate_a']:.2f} / {CALIBRATED['gate_b']:.2f} / {CALIBRATED['composite']:.2f})"
+        )
+
+
+def _render_arm_mini_kpis(res) -> None:
+    rep = res.confidence
+    gb_val = f"{rep.gate_b.score:.3f}" if rep.gate_b else "Skipped"
+    gb_col = (ui.PASS if rep.gate_b.passed else ui.FAIL) if rep.gate_b else ui.SKIP
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        ui.kpi_card(
+            "Gate A",
+            f"{rep.gate_a.score:.3f}",
+            "PASS" if rep.gate_a.passed else "BELOW",
+            ui.PASS if rep.gate_a.passed else ui.FAIL,
+        )
+    with c2:
+        ui.kpi_card(
+            "Gate B",
+            gb_val,
+            ("PASS" if rep.gate_b.passed else "BELOW") if rep.gate_b else "Skipped",
+            gb_col,
+        )
+    with c3:
+        ui.kpi_card(
+            "Composite",
+            f"{rep.composite:.3f}",
+            f"{res.total_ms / 1000:.2f} s",
+            ui.ACCENT,
         )
 
 
@@ -488,6 +657,7 @@ def _render_side_by_side(guarded_res, base_res) -> None:
     with col_g:
         st.markdown("#### 🛡️ Guarded Arm (2-Gate Active)")
         ui.verdict_banner(guarded_res.confidence.verdict, guarded_res.confidence.explanation)
+        _render_arm_mini_kpis(guarded_res)
         st.html(
             f"<div class='ink-card'>"
             f"<div class='ink-card-hdr'><span>Guarded Output</span>"
@@ -495,9 +665,16 @@ def _render_side_by_side(guarded_res, base_res) -> None:
             f"<div class='ink-card-body'>{ui.format_answer_html(guarded_res.displayed_answer)}</div>"
             f"</div>"
         )
+        if guarded_res.confidence.abstained and guarded_res.answer:
+            with st.expander("🔍 Inspect Withheld Guarded Draft (Suppressed by Gate B)", expanded=False):
+                st.write(guarded_res.answer)
     with col_b:
         st.markdown("#### ⚠️ Baseline Control Arm (Gates Unforced)")
-        ui.verdict_banner("answer", "Baseline control arm: always answers regardless of Gate A or Gate B failure.")
+        ui.verdict_banner(
+            "unverified_baseline",
+            "Baseline control arm: always answers regardless of Gate A or Gate B failure.",
+        )
+        _render_arm_mini_kpis(base_res)
         st.html(
             f"<div class='ink-card'>"
             f"<div class='ink-card-hdr'><span>Baseline Output</span>"
@@ -505,29 +682,35 @@ def _render_side_by_side(guarded_res, base_res) -> None:
             f"<div class='ink-card-body'>{ui.format_answer_html(base_res.displayed_answer)}</div>"
             f"</div>"
         )
+    _render_retrieved_passages_expander(guarded_res)
 
 
 def _tab_scores(rep) -> None:
     a, b = rep.gate_a, rep.gate_b
+    ga_thresh = a.threshold if a.threshold is not None else settings.confidence.gate_a_threshold
+    gb_thresh = (b.threshold if b and b.threshold is not None else settings.confidence.gate_b_threshold)
     ui.score_bar(
         "Gate A · Pre-Generation Retrieval Sufficiency (ms-marco-MiniLM-L-6-v2)",
         a.score,
-        settings.confidence.gate_a_threshold,
+        ga_thresh,
         "Mean sigmoid relevance of top-2 retrieved passages. Evaluated before calling the LLM.",
+        passed=a.passed,
     )
     ui.score_bar(
         f"Gate B · Post-Generation Claim Groundedness (DeBERTa-v3 NLI · premise='{settings.confidence.nli_premise}')",
         b.score if b else None,
-        settings.confidence.gate_b_threshold,
+        gb_thresh,
         "Mean entailment probability across extracted answer sentences. Any Evident Conflict caps this at 0.15."
         if b
         else "Not run: generation was skipped at Gate A or the model self-refused.",
+        passed=(b.passed if b else None),
     )
     ui.score_bar(
         "Composite Confidence · Weighted Harmonic Mean (0.4 Gate A + 0.6 Gate B)",
         rep.composite,
         settings.confidence.composite_threshold,
         "Dominated by whichever gate is weaker so strong retrieval cannot mask an ungrounded generation.",
+        passed=(not rep.abstained and rep.composite >= settings.confidence.composite_threshold),
     )
     with st.expander("📊 Raw Retrieval & Embedding Diagnostic Signals", expanded=True):
         st.dataframe(
@@ -698,9 +881,13 @@ def main() -> None:
 
     # Top Bar: Wordmark + Live Telemetry Status Chips
     arm_label = (
-        "Baseline (Gates Off)"
-        if opts["baseline"]
-        else ("Prompt-Only (H3)" if opts["prompt_only"] else "Guarded (2-Gate)")
+        "Side-by-Side"
+        if opts["compare_both"]
+        else (
+            "Baseline (Gates Off)"
+            if opts["baseline"]
+            else ("Prompt-Only (H3)" if opts["prompt_only"] else "Guarded (2-Gate)")
+        )
     )
     ui.top_bar(
         provider=settings.llm.provider,
@@ -726,8 +913,14 @@ def main() -> None:
         ui.pipeline_strip(guarded_res, baseline=False, prompt_only=False)
         _render_side_by_side(guarded_res, base_res)
         primary = guarded_res
+        claims_target = (
+            base_res.confidence
+            if (guarded_res.confidence.gate_b is None and base_res.confidence.gate_b is not None)
+            else guarded_res.confidence
+        )
     else:
         primary = raw_res
+        claims_target = primary.confidence
         ui.pipeline_strip(primary, baseline=opts["baseline"], prompt_only=opts["prompt_only"])
         _render_result_split(primary, opts["baseline"], opts["prompt_only"])
 
@@ -743,7 +936,9 @@ def main() -> None:
     with tab_scores:
         _tab_scores(primary.confidence)
     with tab_claims:
-        _tab_claims(primary.confidence)
+        if claims_target is not primary.confidence:
+            st.caption("Showing Baseline Arm Gate B claims because the Guarded Arm abstained at Gate A before generation.")
+        _tab_claims(claims_target)
     with tab_sources:
         _tab_sources(primary)
     with tab_telemetry:

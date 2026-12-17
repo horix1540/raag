@@ -85,48 +85,82 @@ VERDICTS = {
         FAIL_TINT,
         FAIL_GLOW,
     ),
+    "unverified_baseline": (
+        "Unverified answer (no gates enforced)",
+        "Baseline control arm ran without Gate A or Gate B enforcement; accuracy and groundedness are unverified.",
+        WARN,
+        WARN_TINT,
+        WARN_GLOW,
+    ),
+    "unverified_prompt_only": (
+        "Prompt-Only answer (gates not enforced)",
+        "Prompt-Only arm (H3 ablation) used the abstention prompt; Gate A & Gate B were measured but not enforced.",
+        WARN,
+        WARN_TINT,
+        WARN_GLOW,
+    ),
 }
 
 _CITATION_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
 _CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 
 :root {
     --bg: #0B0D12;
-    --surface-1: #11141B;
-    --surface-2: #171B24;
-    --surface-3: #1E2330;
-    --border: rgba(255, 255, 255, 0.07);
-    --border-strong: rgba(255, 255, 255, 0.14);
+    --surface: #11141B;
+    --surface-1: var(--surface);
+    --surface-2: #171B26;
+    --surface-3: #1E2433;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
     --text: #E8EAF0;
     --text-muted: #8B93A5;
-    --text-faint: #5B6376;
+    --text-faint: #646E84;
+    --primary: #6366F1;
     --accent: #7C8CFF;
-    --pass: #34D399;
-    --fail: #F87171;
-    --warn: #FBBF24;
+    --success: #34D399;
+    --warning: #FBBF24;
+    --danger: #F87171;
+    --pass: var(--success);
+    --fail: var(--danger);
+    --warn: var(--warning);
     --info: #60A5FA;
     --skip: #64748B;
     --pass-tint: rgba(52, 211, 153, 0.12);
     --fail-tint: rgba(248, 113, 113, 0.12);
     --warn-tint: rgba(251, 191, 36, 0.12);
     --info-tint: rgba(96, 165, 250, 0.12);
-    --accent-tint: rgba(124, 140, 255, 0.12);
+    --accent-tint: rgba(99, 102, 241, 0.14);
     --skip-tint: rgba(100, 116, 139, 0.12);
-    --pass-glow: rgba(52, 211, 153, 0.35);
-    --fail-glow: rgba(248, 113, 113, 0.35);
-    --warn-glow: rgba(251, 191, 36, 0.35);
-    --accent-glow: rgba(124, 140, 255, 0.35);
+    --pass-glow: rgba(52, 211, 153, 0.28);
+    --fail-glow: rgba(248, 113, 113, 0.28);
+    --warn-glow: rgba(251, 191, 36, 0.28);
+    --accent-glow: rgba(99, 102, 241, 0.25);
+    --radius-card: 12px;
+    --radius-ask: 16px;
+    --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.24);
+    --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.36);
 }
 
-/* Base resets & typography */
+/* Base resets & typography (Inter 15px / 1.6, 8px spacing grid) */
 html, body, [class*="css"], .stApp {
     background-color: var(--bg) !important;
     color: var(--text) !important;
-    font-family: 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    letter-spacing: -0.01em;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    letter-spacing: -0.008em;
+}
+h1, h2, h3, h4, h5, h6 {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.025em !important;
+    color: var(--text) !important;
+}
+code, pre, kbd {
+    font-family: 'JetBrains Mono', monospace !important;
 }
 
 /* Tabular numerals for mono metrics */
@@ -135,29 +169,47 @@ html, body, [class*="css"], .stApp {
     font-variant-numeric: tabular-nums !important;
 }
 
-/* Chrome suppression */
+/* Keep Streamlit header, toolbar, and sidebar collapse toggle visible & themed */
 header[data-testid="stHeader"] {
-    background: transparent !important;
-    visibility: hidden !important;
-    height: 0 !important;
+    background: rgba(11, 13, 18, 0.78) !important;
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
 }
-#MainMenu, footer, [data-testid="stToolbar"] {
-    visibility: hidden !important;
-    display: none !important;
-}
+[data-testid="stMainBlockContainer"],
 .block-container {
-    padding-top: 1.25rem !important;
-    padding-bottom: 2.5rem !important;
+    padding: 4.5rem 2.25rem 3rem 2.25rem !important;
     max-width: 1320px !important;
 }
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] {
+    gap: 0.875rem !important;
+}
+[data-testid="stHorizontalBlock"] {
+    gap: 1rem !important;
+}
+[data-testid="stElementContainer"]:has(iframe[height="0"]) {
+    height: 0 !important;
+    min-height: 0 !important;
+    margin: -0.45rem 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+}
 
-/* Sidebar styling */
+/* Sidebar styling (same controls, order, and visibility; polished presentation) */
 [data-testid="stSidebar"] {
     background-color: var(--surface-1) !important;
     border-right: 1px solid var(--border) !important;
 }
-[data-testid="stSidebar"] .block-container {
-    padding-top: 1.2rem !important;
+[data-testid="stSidebarHeader"] {
+    padding: 0.75rem 1rem 0.25rem 1rem !important;
+    min-height: 0 !important;
+    margin-bottom: 0 !important;
+}
+[data-testid="stSidebar"] .block-container,
+[data-testid="stSidebarUserContent"] {
+    padding: 0.5rem 1rem 1.75rem 1rem !important;
+}
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+    gap: 0.55rem !important;
 }
 .sidebar-sec-label {
     font-size: 0.68rem;
@@ -165,7 +217,49 @@ header[data-testid="stHeader"] {
     text-transform: uppercase;
     letter-spacing: 0.09em;
     color: var(--text-faint);
-    margin: 1.1rem 0 0.35rem 0;
+    margin: 0.85rem 0 0.2rem 0;
+}
+.sidebar-sec-label:first-child {
+    margin-top: 0.15rem;
+}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] {
+    border-radius: 8px !important;
+    padding: 0.42rem 0.6rem !important;
+    border: 1px solid transparent !important;
+    transition: background-color 150ms ease, border-color 150ms ease !important;
+}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover {
+    background-color: var(--surface-2) !important;
+    border-color: var(--border) !important;
+}
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] {
+    gap: 0.45rem !important;
+}
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] > label {
+    background-color: var(--surface-2) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 10px !important;
+    padding: 0.55rem 0.7rem !important;
+    margin: 0 !important;
+    transition: border-color 150ms ease, background-color 150ms ease !important;
+}
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] > label:hover {
+    border-color: var(--border-strong) !important;
+    background-color: var(--surface-3) !important;
+}
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] > label:has(input:checked) {
+    border-color: rgba(99, 102, 241, 0.55) !important;
+    background: rgba(99, 102, 241, 0.12) !important;
+}
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {
+    background-color: var(--surface-2) !important;
+    border: 1px dashed rgba(99, 102, 241, 0.35) !important;
+    border-radius: 10px !important;
+    transition: border-color 150ms ease, background-color 150ms ease !important;
+}
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"]:hover {
+    border-color: rgba(99, 102, 241, 0.65) !important;
+    background-color: var(--surface-3) !important;
 }
 
 /* Native widget restyling: Inputs */
@@ -174,7 +268,7 @@ header[data-testid="stHeader"] {
     color: var(--text) !important;
     border: 1px solid var(--border) !important;
     border-radius: 8px !important;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .stTextInput > div > div:focus-within {
     border-color: var(--accent) !important;
@@ -185,6 +279,10 @@ header[data-testid="stHeader"] {
     color: var(--text) !important;
     border: 1px solid var(--border) !important;
     border-radius: 8px !important;
+    transition: border-color 150ms ease;
+}
+.stSelectbox > div > div:hover {
+    border-color: var(--border-strong) !important;
 }
 
 /* Native widget restyling: Buttons */
@@ -194,7 +292,7 @@ header[data-testid="stHeader"] {
     border: 1px solid var(--border) !important;
     border-radius: 8px !important;
     font-weight: 500 !important;
-    transition: transform 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+    transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease;
 }
 .stButton > button:hover {
     background-color: var(--surface-3) !important;
@@ -206,15 +304,15 @@ header[data-testid="stHeader"] {
     transform: scale(0.98);
 }
 .stButton > button[kind="primary"] {
-    background-color: var(--accent) !important;
-    color: #0B0D12 !important;
+    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%) !important;
+    color: #ffffff !important;
     font-weight: 600 !important;
-    border: 1px solid var(--accent) !important;
-    box-shadow: 0 1px 8px var(--accent-tint);
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow: 0 2px 10px var(--accent-tint);
 }
 .stButton > button[kind="primary"]:hover {
-    background-color: #929fff !important;
-    box-shadow: 0 2px 14px var(--accent-glow);
+    filter: brightness(1.08);
+    box-shadow: 0 4px 16px var(--accent-glow);
 }
 
 /* Native widget restyling: Expanders */
@@ -222,15 +320,31 @@ header[data-testid="stHeader"] {
     background-color: var(--surface-1) !important;
     border: 1px solid var(--border) !important;
     border-radius: 10px !important;
-    margin-bottom: 0.5rem !important;
+    margin-bottom: 0.55rem !important;
+    transition: border-color 150ms ease !important;
+}
+[data-testid="stExpander"]:hover {
+    border-color: var(--border-strong) !important;
 }
 [data-testid="stExpander"] details summary {
     color: var(--text-muted) !important;
     font-size: 0.84rem !important;
     font-weight: 600 !important;
+    padding: 0.55rem 0.75rem !important;
 }
 [data-testid="stExpander"] details summary:hover {
     color: var(--text) !important;
+}
+
+/* Native widget restyling: DataFrames, Tables & Charts */
+[data-testid="stDataFrame"], [data-testid="stTable"] {
+    background-color: var(--surface-1) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-card) !important;
+    overflow: hidden !important;
+}
+[data-testid="stVegaLiteChart"], .vega-embed {
+    background: transparent !important;
 }
 
 /* Native widget restyling: Tabs (Underline pattern) */
@@ -270,8 +384,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 0.75rem;
-    padding: 0.6rem 0 1rem 0;
-    margin-bottom: 1rem;
+    padding: 0.25rem 0 0.9rem 0;
+    margin: 0;
     border-bottom: 1px solid var(--border);
 }
 .ink-wordmark {
@@ -325,7 +439,82 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
     background: var(--pass);
 }
 
-/* Command Bar query input container */
+/* Command Bar / Ask Box (Top Priority) */
+[data-testid="stForm"] {
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    background: transparent !important;
+}
+[data-testid="stForm"] [data-testid="stHorizontalBlock"] {
+    align-items: flex-start !important;
+    gap: 0.75rem !important;
+}
+[data-testid="stForm"] [data-testid="stTextInput"],
+[data-testid="stForm"] [data-testid="stFormSubmitButton"] {
+    margin: 0 !important;
+}
+[data-testid="stForm"] [data-testid="stTextInput"] > div > div {
+    min-height: 60px !important;
+    height: 60px !important;
+    border-radius: var(--radius-ask) !important;
+    background-color: var(--surface-2) !important;
+    border: 1px solid rgba(99, 102, 241, 0.25) !important;
+    box-shadow: var(--shadow-sm) !important;
+    padding: 0 1rem !important;
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease !important;
+}
+[data-testid="stForm"] [data-testid="stTextInput"] [data-baseweb="base-input"] {
+    height: 100% !important;
+    padding: 0 !important;
+    background: transparent !important;
+}
+[data-testid="stForm"] [data-testid="InputInstructions"] {
+    margin-top: 0.3rem !important;
+    font-size: 0.72rem !important;
+    color: var(--text-faint) !important;
+}
+[data-testid="stForm"] [data-testid="stTextInput"] > div > div:focus-within {
+    background-color: var(--surface-3) !important;
+    border-color: rgba(99, 102, 241, 0.8) !important;
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25), 0 8px 30px rgba(99, 102, 241, 0.18) !important;
+}
+[data-testid="stForm"] [data-testid="stTextInput"] input {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    font-size: 0.98rem !important;
+    color: var(--text) !important;
+    line-height: 1.5 !important;
+    height: 100% !important;
+}
+[data-testid="stForm"] [data-testid="stTextInput"] input::placeholder {
+    color: #8B93A5 !important;
+    font-size: 0.94rem !important;
+    opacity: 0.78 !important;
+}
+[data-testid="stForm"] [data-testid="stFormSubmitButton"] > button {
+    min-height: 60px !important;
+    height: 60px !important;
+    border-radius: var(--radius-ask) !important;
+    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%) !important;
+    color: #ffffff !important;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    font-size: 0.95rem !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.01em !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow: 0 4px 16px rgba(99, 102, 241, 0.28) !important;
+    transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease !important;
+}
+[data-testid="stForm"] [data-testid="stFormSubmitButton"] > button:hover {
+    transform: translateY(-1px) !important;
+    filter: brightness(1.08) !important;
+    box-shadow: 0 8px 24px rgba(99, 102, 241, 0.42) !important;
+    color: #ffffff !important;
+}
+[data-testid="stForm"] [data-testid="stFormSubmitButton"] > button:active {
+    transform: translateY(0) scale(0.99) !important;
+    box-shadow: 0 2px 10px rgba(99, 102, 241, 0.28) !important;
+}
 .ink-command-bar {
     position: relative;
     margin: 0.25rem 0 0.5rem 0;
@@ -366,22 +555,23 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
 /* Horizontal Timeline: 5 connected nodes */
 .ink-timeline {
     position: relative;
-    margin: 1.1rem 0 1.5rem 0;
-    padding: 1rem 1.25rem;
+    margin: 0.25rem 0;
+    padding: 1.15rem 1.35rem;
     background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-sm);
 }
 .ink-timeline-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--text-faint);
-    margin-bottom: 0.9rem;
+    margin-bottom: 1rem;
 }
 .ink-timeline-nodes {
     display: flex;
@@ -392,11 +582,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
 }
 .ink-timeline-track {
     position: absolute;
-    top: 14px;
-    left: 20px;
-    right: 20px;
+    top: 15px;
+    left: 24px;
+    right: 24px;
     height: 2px;
-    background: var(--surface-3);
+    background: linear-gradient(90deg, var(--surface-3), rgba(99, 102, 241, 0.25), var(--surface-3));
     z-index: 1;
 }
 .ink-node {
@@ -410,35 +600,38 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
     min-width: 0;
 }
 .ink-node-circle {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 0.72rem;
+    font-size: 0.74rem;
     font-weight: 700;
     background: var(--surface-1);
-    border: 2px solid var(--border);
+    border: 2px solid var(--border-strong);
     color: var(--text-faint);
-    margin-bottom: 0.45rem;
-    transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    margin-bottom: 0.5rem;
+    transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
 }
 .ink-node-circle.pass {
     background: var(--pass-tint);
     border-color: var(--pass);
     color: var(--pass);
+    box-shadow: 0 0 12px rgba(52, 211, 153, 0.16);
 }
 .ink-node-circle.fail {
     background: var(--fail-tint);
     border-color: var(--fail);
     color: var(--fail);
+    box-shadow: 0 0 12px rgba(248, 113, 113, 0.16);
 }
 .ink-node-circle.warn {
     background: var(--warn-tint);
     border-color: var(--warn);
     color: var(--warn);
+    box-shadow: 0 0 12px rgba(251, 191, 36, 0.14);
 }
 .ink-node-circle.skip {
     background: var(--skip-tint);
@@ -447,12 +640,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
 }
 .ink-node-circle.running {
     background: var(--accent-tint);
-    border-color: var(--accent);
+    border-color: var(--primary);
     color: var(--accent);
     animation: pulseRing 1.4s infinite cubic-bezier(0.22, 1, 0.36, 1);
 }
 .ink-node-name {
-    font-size: 0.78rem;
+    font-size: 0.8rem;
     font-weight: 600;
     color: var(--text);
     margin-bottom: 0.15rem;
@@ -460,14 +653,15 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
 }
 .ink-node-latency {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 0.69rem;
+    font-size: 0.71rem;
+    font-variant-numeric: tabular-nums;
     color: var(--text-muted);
 }
 .ink-node-result {
-    font-size: 0.68rem;
+    font-size: 0.7rem;
     color: var(--text-faint);
-    margin-top: 0.1rem;
-    max-width: 130px;
+    margin-top: 0.15rem;
+    max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -475,24 +669,25 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
 
 @keyframes pulseRing {
     0% {
-        box-shadow: 0 0 0 0 rgba(124, 140, 255, 0.6);
+        box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.55);
     }
     70% {
-        box-shadow: 0 0 0 8px rgba(124, 140, 255, 0);
+        box-shadow: 0 0 0 8px rgba(99, 102, 241, 0);
     }
     100% {
-        box-shadow: 0 0 0 0 rgba(124, 140, 255, 0);
+        box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
     }
 }
 
 /* Verdict banner */
 .ink-verdict {
-    border-radius: 10px;
-    padding: 0.95rem 1.15rem;
-    margin-bottom: 1rem;
+    border-radius: var(--radius-card);
+    padding: 1rem 1.25rem;
+    margin: 0;
     background: var(--surface-1);
     border: 1px solid var(--border);
-    animation: slideInGlow 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    box-shadow: var(--shadow-sm);
+    animation: slideInGlow 190ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .ink-verdict-title {
     display: flex;
@@ -500,56 +695,75 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
     gap: 0.55rem;
     font-size: 1.02rem;
     font-weight: 700;
+    letter-spacing: -0.015em;
 }
 .ink-verdict-plain {
-    font-size: 0.85rem;
+    font-size: 0.88rem;
     color: var(--text-muted);
-    margin: 0.3rem 0 0.2rem 0;
-    line-height: 1.45;
+    margin: 0.35rem 0 0.25rem 0;
+    line-height: 1.5;
 }
 .ink-verdict-expl {
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.76rem;
     color: var(--text-faint);
-    margin-top: 0.3rem;
+    margin-top: 0.35rem;
 }
 
 @keyframes slideInGlow {
     0% {
         opacity: 0;
-        transform: translateY(10px);
-        box-shadow: 0 0 18px var(--glow-color, rgba(124, 140, 255, 0.35));
-    }
-    60% {
-        opacity: 1;
-        transform: translateY(0);
-        box-shadow: 0 0 28px var(--glow-color, rgba(124, 140, 255, 0.35));
+        transform: translateY(6px);
     }
     100% {
         opacity: 1;
         transform: translateY(0);
-        box-shadow: none;
     }
 }
 
-/* System Response Card */
+/* System Response & Sample Cards */
 .ink-card {
     background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     padding: 1.15rem 1.35rem;
-    margin-bottom: 1rem;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
+    margin: 0;
+    box-shadow: var(--shadow-sm);
+    transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+    animation: slideInGlow 180ms ease-out;
 }
 .ink-card:hover {
     border-color: var(--border-strong);
     background-color: var(--surface-2);
 }
+.stColumn [data-testid="stVerticalBlock"]:has(.ink-sample-card) {
+    gap: 0.5rem !important;
+}
+.ink-sample-card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 1rem 1.25rem;
+    min-height: 132px;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.5rem;
+    box-shadow: var(--shadow-sm);
+    transition: transform 160ms ease, border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+.ink-sample-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(99, 102, 241, 0.38);
+    background-color: var(--surface-2);
+    box-shadow: var(--shadow-md);
+}
 .ink-card-hdr {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.08em;
@@ -557,8 +771,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
     margin-bottom: 0.75rem;
 }
 .ink-card-body {
-    font-size: 0.94rem;
-    line-height: 1.68;
+    font-size: 0.96rem;
+    line-height: 1.65;
     color: var(--text);
     white-space: pre-wrap;
 }
@@ -570,12 +784,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.72rem;
     font-weight: 600;
-    padding: 0.06rem 0.44rem;
+    padding: 0.08rem 0.45rem;
     margin: 0 0.14rem;
-    border-radius: 5px;
-    background: var(--accent-tint);
+    border-radius: 6px;
+    background: rgba(99, 102, 241, 0.14);
     color: var(--accent);
-    border: 1px solid rgba(124, 140, 255, 0.28);
+    border: 1px solid rgba(99, 102, 241, 0.34);
     vertical-align: baseline;
 }
 
@@ -592,11 +806,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
 .ink-inspector {
     background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 1.15rem 1.25rem;
+    border-radius: var(--radius-card);
+    padding: 1.15rem 1.35rem;
     position: sticky;
-    top: 1rem;
-    margin-bottom: 1rem;
+    top: 4.5rem;
+    margin: 0;
+    box-shadow: var(--shadow-sm);
+    animation: slideInGlow 190ms ease-out;
 }
 .ink-inspector-hdr {
     font-size: 0.7rem;
@@ -612,7 +828,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
 
 /* Gauge item */
 .ink-gauge {
-    margin-bottom: 1rem;
+    margin-bottom: 1.05rem;
 }
 .ink-gauge-top {
     display: flex;
@@ -621,13 +837,14 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
     margin-bottom: 0.35rem;
 }
 .ink-gauge-lbl {
-    font-size: 0.81rem;
+    font-size: 0.82rem;
     font-weight: 600;
     color: var(--text);
 }
 .ink-gauge-val {
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.77rem;
+    font-variant-numeric: tabular-nums;
     display: flex;
     align-items: center;
     gap: 0.45rem;
@@ -637,7 +854,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
     height: 8px;
     border-radius: 999px;
     background: var(--surface-3);
-    margin: 0.35rem 0;
+    margin: 0.4rem 0;
 }
 .ink-gauge-fill {
     position: absolute;
@@ -645,7 +862,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
     top: 0;
     bottom: 0;
     border-radius: 999px;
-    transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: width 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .ink-gauge-tick {
     position: absolute;
@@ -711,42 +928,46 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
 .ink-claim-row {
     background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 0.75rem 0.95rem;
-    margin-bottom: 0.5rem;
-    transition: border-color 0.15s ease;
+    border-radius: var(--radius-card);
+    padding: 0.9rem 1.05rem;
+    margin-bottom: 0.6rem;
+    box-shadow: var(--shadow-sm);
+    transition: border-color 160ms ease, background-color 160ms ease;
+    animation: slideInGlow 180ms ease-out;
 }
 .ink-claim-row:hover {
     border-color: var(--border-strong);
+    background-color: var(--surface-2);
 }
 .ink-claim-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    margin-bottom: 0.35rem;
+    margin-bottom: 0.4rem;
 }
 .ink-claim-text {
-    font-size: 0.88rem;
+    font-size: 0.92rem;
     font-weight: 500;
     color: var(--text);
-    margin-bottom: 0.45rem;
-    line-height: 1.45;
+    margin-bottom: 0.5rem;
+    line-height: 1.5;
 }
 .ink-claim-segbar {
     display: flex;
-    height: 6px;
+    height: 7px;
     border-radius: 999px;
     overflow: hidden;
     background: var(--surface-3);
-    margin-bottom: 0.35rem;
+    margin-bottom: 0.4rem;
 }
 .ink-claim-stats {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.85rem;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 0.71rem;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.72rem;
     color: var(--text-muted);
 }
 
@@ -754,16 +975,19 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
 .ink-kpi {
     background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 0.9rem 1.05rem;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
+    border-radius: var(--radius-card);
+    padding: 1rem 1.1rem;
+    box-shadow: var(--shadow-sm);
+    transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+    animation: slideInGlow 180ms ease-out;
 }
 .ink-kpi:hover {
     border-color: var(--border-strong);
     background-color: var(--surface-2);
+    transform: translateY(-1px);
 }
 .ink-kpi-lbl {
-    font-size: 0.7rem;
+    font-size: 0.69rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.08em;
@@ -771,14 +995,16 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
 }
 .ink-kpi-val {
     font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
     font-size: 1.55rem;
     font-weight: 700;
     letter-spacing: -0.02em;
     color: var(--text);
-    margin: 0.15rem 0 0.1rem 0;
+    margin: 0.2rem 0 0.15rem 0;
 }
 .ink-kpi-sub {
     font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
     font-size: 0.72rem;
 }
 
@@ -796,7 +1022,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex="0"]:focus
     .ink-node-circle.running {
         animation: none !important;
     }
-    .ink-verdict {
+    .ink-verdict, .ink-card, .ink-kpi, .ink-claim-row, .ink-inspector {
         animation: none !important;
     }
 }
@@ -876,7 +1102,11 @@ def top_bar(
     arm: str = "Guarded (2-Gate)",
 ) -> None:
     """Render the slim top bar with product wordmark and live telemetry status chips."""
-    arm_dot_col = PASS if "Guarded" in arm else (WARN if "Prompt-Only" in arm else FAIL)
+    arm_dot_col = (
+        ACCENT
+        if "Side-by-Side" in arm
+        else (PASS if "Guarded" in arm else (WARN if "Prompt-Only" in arm else FAIL))
+    )
     st.html(
         f"<div class='ink-topbar'>"
         f"<div class='ink-wordmark'>"
@@ -921,8 +1151,11 @@ def pipeline_timeline_html(
         self_refused = bool(gen and gen.self_reported_insufficient)
 
         # Stage 1: Retrieve
+        has_chunks = len(result.retrieval.chunks) > 0
         s1_lat = f"{result.retrieval_ms:.0f}ms"
         s1_res = f"{len(result.retrieval.chunks)} chunks"
+        s1_cls = "pass" if has_chunks else "fail"
+        s1_icon = "✓" if has_chunks else "✕"
 
         # Stage 2: Gate A
         s2_lat = f"{a.latency_ms:.0f}ms"
@@ -953,17 +1186,21 @@ def pipeline_timeline_html(
 
         # Stage 5: Decide
         s5_lat = f"{result.total_ms / 1000:.2f}s"
-        s5_cls = "pass" if not rep.abstained else "fail"
-        s5_res = f"{rep.composite:.2f} answered" if not rep.abstained else "abstained"
-        if unforced and not rep.abstained:
-            s5_res = f"{rep.composite:.2f} (unforced)"
+        if not a.passed and not unforced and gen is None and b is None:
+            s5_cls, s5_icon, s5_res = "skip", "—", "skipped (Gate A)"
+        else:
+            s5_cls = "pass" if not rep.abstained else "fail"
+            s5_icon = "✓" if not rep.abstained else "✕"
+            s5_res = f"{rep.composite:.2f} answered" if not rep.abstained else "abstained"
+            if unforced and not rep.abstained:
+                s5_res = f"{rep.composite:.2f} (unforced)"
 
         node_states = [
-            ("pass", "✓", s1_res, s1_lat),
+            (s1_cls, s1_icon, s1_res, s1_lat),
             (s2_cls, "✓" if a.passed else "✕", s2_res, s2_lat),
             (s3_cls, "—" if gen is None else "✓", s3_res, s3_lat),
             (s4_cls, "✓" if (b and b.passed) else ("—" if b is None else "✕"), s4_res, s4_lat),
-            (s5_cls, "✓" if not rep.abstained else "✕", s5_res, s5_lat),
+            (s5_cls, s5_icon, s5_res, s5_lat),
         ]
 
     mode_label = (
@@ -1012,7 +1249,15 @@ def verdict_banner_html(verdict: str, explanation: str) -> str:
         verdict,
         (verdict, "", SKIP, SKIP_TINT, "transparent"),
     )
-    icon_name = "shield-check" if verdict == "answer" else ("alert-triangle" if "warn" in verdict else "alert-circle")
+    icon_name = (
+        "shield-check"
+        if verdict == "answer"
+        else (
+            "alert-triangle"
+            if ("warn" in verdict or verdict in ("flag_low_confidence", "unverified_baseline", "unverified_prompt_only"))
+            else "alert-circle"
+        )
+    )
     svg = icon_svg(icon_name, 18, 1.6, colour)
 
     return (
@@ -1070,7 +1315,14 @@ def highlight_passage_html(passage: str, claims: list[str]) -> str:
 
 # --- Verification Inspector (Gauges + Latency Stack) ---
 
-def score_bar_html(label: str, value: float | None, threshold: float | None, caption: str = "") -> str:
+def score_bar_html(
+    label: str,
+    value: float | None,
+    threshold: float | None,
+    caption: str = "",
+    *,
+    passed: bool | None = None,
+) -> str:
     """Format a single 0-1 horizontal gauge with threshold tick."""
     if value is None:
         return (
@@ -1084,7 +1336,7 @@ def score_bar_html(label: str, value: float | None, threshold: float | None, cap
             f"</div>"
         )
     v = max(0.0, min(1.0, float(value)))
-    ok = threshold is None or value >= threshold
+    ok = bool(passed) if passed is not None else (threshold is None or value >= threshold)
     colour = PASS if ok else FAIL
     status_txt = "PASS" if ok else "BELOW"
     mark = (
@@ -1112,8 +1364,15 @@ def score_bar_html(label: str, value: float | None, threshold: float | None, cap
     )
 
 
-def score_bar(label: str, value: float | None, threshold: float | None, caption: str = "") -> None:
-    st.html(score_bar_html(label, value, threshold, caption))
+def score_bar(
+    label: str,
+    value: float | None,
+    threshold: float | None,
+    caption: str = "",
+    *,
+    passed: bool | None = None,
+) -> None:
+    st.html(score_bar_html(label, value, threshold, caption, passed=passed))
 
 
 def verification_inspector_html(
@@ -1124,6 +1383,10 @@ def verification_inspector_html(
     composite: float,
     composite_thresh: float,
     timings: dict[str, float],
+    *,
+    gate_a_passed: bool | None = None,
+    gate_b_passed: bool | None = None,
+    composite_passed: bool | None = None,
 ) -> str:
     """Format the sticky Verification Inspector rail with 3 gauges and latency budget."""
     gb_caption = (
@@ -1132,9 +1395,27 @@ def verification_inspector_html(
         else "Not run: skipped at Gate A."
     )
 
-    g1 = score_bar_html("Gate A · Retrieval Sufficiency", gate_a_score, gate_a_thresh, "Cross-encoder top-2 mean relevance.")
-    g2 = score_bar_html("Gate B · Groundedness", gate_b_score, gate_b_thresh, gb_caption)
-    g3 = score_bar_html("Composite Confidence", composite, composite_thresh, "Weighted harmonic mean (0.4 Gate A + 0.6 Gate B).")
+    g1 = score_bar_html(
+        "Gate A · Retrieval Sufficiency",
+        gate_a_score,
+        gate_a_thresh,
+        "Cross-encoder top-2 mean relevance.",
+        passed=gate_a_passed,
+    )
+    g2 = score_bar_html(
+        "Gate B · Groundedness",
+        gate_b_score,
+        gate_b_thresh,
+        gb_caption,
+        passed=gate_b_passed,
+    )
+    g3 = score_bar_html(
+        "Composite Confidence",
+        composite,
+        composite_thresh,
+        "Weighted harmonic mean (0.4 Gate A + 0.6 Gate B).",
+        passed=composite_passed,
+    )
 
     # Latency stacked breakdown
     ret_ms = timings.get("retrieval_ms", 0.0)
@@ -1202,9 +1483,9 @@ def card(title: str, body: str) -> None:
 
 
 def kpi_card(label: str, value: str, subtext: str = "", colour: str = BRAND) -> None:
-    """A KPI stat card with tabular numbers."""
+    """A KPI stat card with tabular numbers and thin colored accent bar."""
     st.html(
-        f"<div class='ink-kpi' style='border-top:2px solid {colour}'>"
+        f"<div class='ink-kpi' style='border-top:3px solid {colour}'>"
         f"<div class='ink-kpi-lbl'>{escape(label)}</div>"
         f"<div class='ink-kpi-val'>{escape(value)}</div>"
         f"<div class='ink-kpi-sub' style='color:{colour}'>{escape(subtext)}</div>"
@@ -1213,12 +1494,14 @@ def kpi_card(label: str, value: str, subtext: str = "", colour: str = BRAND) -> 
 
 
 def sample_card(tag: str, question: str, why: str, badge_colour: str = BRAND) -> None:
-    """Legacy card retained for backwards compatibility."""
+    """Equal-height diagnostic sample query card with colored category tag and hover lift."""
     st.html(
-        f"<div class='ink-card' style='padding:0.85rem 1rem;min-height:96px;margin-bottom:0.4rem'>"
-        f"<div style='margin-bottom:0.25rem'>{chip(tag.upper(), badge_colour)}</div>"
-        f"<div style='font-size:0.88rem;font-weight:600;color:var(--text);margin-bottom:0.2rem'>{escape(question)}</div>"
-        f"<div style='font-size:0.78rem;color:var(--text-muted)'>{escape(why)}</div>"
+        f"<div class='ink-sample-card' style='border-left:3px solid {badge_colour}'>"
+        f"<div>"
+        f"<div style='margin-bottom:0.35rem'>{chip(tag.upper(), badge_colour)}</div>"
+        f"<div style='font-size:0.9rem;font-weight:600;color:var(--text);line-height:1.4;margin-bottom:0.25rem'>{escape(question)}</div>"
+        f"</div>"
+        f"<div style='font-size:0.78rem;color:var(--text-muted);line-height:1.45'>{escape(why)}</div>"
         f"</div>"
     )
 
@@ -1247,11 +1530,33 @@ def hero(title: str, subtitle: str, badges: list[str] | None = None) -> None:
 # --- Cursor Spotlight & Edge Glow Component ---
 
 def inject_ambient_cursor_effect(enabled: bool = True) -> None:
-    """Inject performant soft spotlight and card edge glow (no external deps, 0 idle CPU)."""
+    """Inject performant soft spotlight, card edge glow, and '/' Ask Box shortcut."""
+    shortcut_js = """
+        try {
+            const pDoc = window.parent.document;
+            const pWin = window.parent.window;
+            if (pDoc && pWin && !pWin.__ragSlashFocusBound) {
+                pWin.__ragSlashFocusBound = true;
+                pDoc.addEventListener('keydown', function(e) {
+                    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+                    const active = pDoc.activeElement;
+                    const tag = active ? active.tagName.toLowerCase() : '';
+                    if (tag === 'input' || tag === 'textarea' || (active && active.isContentEditable)) return;
+                    const askInput = pDoc.querySelector('[data-testid="stForm"] input[type="text"]');
+                    if (askInput) {
+                        e.preventDefault();
+                        askInput.focus();
+                    }
+                });
+            }
+        } catch (err) {}
+    """
     if not enabled:
-        # If toggled off, remove any existing ambient spotlight element
+        # If toggled off, remove any existing ambient spotlight element (keep '/' shortcut)
         st.components.v1.html(
-            """<script>
+            "<script>"
+            + shortcut_js
+            + """
             try {
                 const el = window.parent.document.getElementById('rag-ambient-spotlight');
                 if (el) el.remove();
@@ -1264,7 +1569,9 @@ def inject_ambient_cursor_effect(enabled: bool = True) -> None:
 
     # Injected once with idempotency guard
     st.components.v1.html(
-        """<script>
+        "<script>"
+        + shortcut_js
+        + """
         (function() {
             try {
                 const pDoc = window.parent.document;

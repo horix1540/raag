@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from src.config import RUNS_DB
+from src.config import RUNS_DB, settings
 
 log = logging.getLogger(__name__)
 
@@ -111,6 +111,17 @@ def log_query(record: dict, db_path: Path | str = RUNS_DB) -> int:
     for key in ("gate_a_passed", "gate_b_passed"):
         if row.get(key) is not None:
             row[key] = int(bool(row[key]))
+    if not row.get("thresholds_json"):
+        cfg = settings.confidence
+        row["thresholds_json"] = json.dumps(
+            {
+                "gate_a": cfg.gate_a_threshold,
+                "gate_b": cfg.gate_b_threshold,
+                "composite": cfg.composite_threshold,
+                "weights": list(cfg.weights),
+                "contradiction_cap": cfg.contradiction_cap,
+            }
+        )
 
     allowed = _columns(db_path)
     row = {k: v for k, v in row.items() if k in allowed}
@@ -119,7 +130,14 @@ def log_query(record: dict, db_path: Path | str = RUNS_DB) -> int:
     marks = ", ".join("?" for _ in row)
     with connect(db_path) as conn:
         cur = conn.execute(f"INSERT INTO queries ({cols}) VALUES ({marks})", tuple(row.values()))
-        return int(cur.lastrowid or 0)
+        row_id = int(cur.lastrowid or 0)
+    log.info(
+        "Telemetry logged id=%s verdict=%s thresholds=%s",
+        row_id,
+        row.get("verdict"),
+        row.get("thresholds_json"),
+    )
+    return row_id
 
 
 def _columns(db_path: Path | str = RUNS_DB) -> set[str]:

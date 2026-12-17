@@ -80,6 +80,11 @@ def test_verdict_banner_html():
     assert "Gate A relevance 0.00" in b2
     assert ui.FAIL in b2
 
+    # Unverified Prompt-Only & Baseline banners use amber WARN, not green PASS
+    b3 = ui.verdict_banner_html("unverified_prompt_only", "Gates unforced.")
+    assert "Prompt-Only answer" in b3
+    assert ui.WARN in b3
+
 
 def test_pipeline_timeline_html_idle_and_active():
     # Idle
@@ -149,3 +154,33 @@ def test_verification_inspector_html():
     assert "Composite Confidence" in insp
     assert "Latency Budget" in insp
     assert "1.75 s total" in insp
+
+
+def test_sidebar_lists_and_deletes_uploaded_documents(tmp_path, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from streamlit.testing.v1 import AppTest
+    import src.config as cfg
+    import src.ingest as ingest_mod
+
+    (tmp_path / "alpha.txt").write_text("alpha", encoding="utf-8")
+    (tmp_path / "beta.md").write_text("beta", encoding="utf-8")
+    monkeypatch.setattr(cfg, "RAW_DIR", tmp_path)
+    monkeypatch.setattr(
+        ingest_mod,
+        "build_index_with_report",
+        lambda d, reset=False, collection=None: (None, SimpleNamespace(files=[], errors=[], total_pages=0, collection_count=1)),
+    )
+
+    app_path = Path(__file__).resolve().parent.parent / "app.py"
+    at = AppTest.from_file(str(app_path), default_timeout=20).run()
+    assert not at.exception
+    del_keys = [b.key for b in at.button if str(b.key).startswith("del_doc_")]
+    assert del_keys == ["del_doc_alpha.txt", "del_doc_beta.md"]
+
+    at.button(key="del_doc_alpha.txt").click().run()
+    assert not at.exception
+    assert not (tmp_path / "alpha.txt").exists()
+    assert (tmp_path / "beta.md").exists()
+    del_keys_after = [b.key for b in at.button if str(b.key).startswith("del_doc_")]
+    assert del_keys_after == ["del_doc_beta.md"]

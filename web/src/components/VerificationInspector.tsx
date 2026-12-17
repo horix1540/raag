@@ -82,9 +82,9 @@ export function VerificationInspector({
   ];
 
   return (
-    <div className="ink-card p-4 bg-[var(--color-surface-1)] sticky top-20 space-y-5">
+    <div className="ink-card p-5 bg-[var(--color-surface-1)] sticky top-20 space-y-5">
       {/* Title */}
-      <div className="flex items-center justify-between pb-3 border-b border-[var(--color-border)] text-xs">
+      <div className="flex items-center justify-between pb-3.5 border-b border-[var(--color-border)] text-xs">
         <div className="flex items-center gap-2 font-semibold text-[var(--color-text-faint)] uppercase tracking-wider">
           <Gauge className="w-4 h-4 text-[var(--color-accent)]" />
           <span>Verification Inspector</span>

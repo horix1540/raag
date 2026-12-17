@@ -6,6 +6,7 @@ file and so the Streamlit UI has one place to read defaults from.
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,6 +27,25 @@ REPORTS_DIR = ROOT / "reports"
 
 for _d in (RAW_DIR, BENCH_DIR, CHROMA_DIR, REPORTS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
+
+
+def _load_calibrated_thresholds() -> tuple[float, float, float]:
+    """Read calibrated operating thresholds from reports/calibration.json if present."""
+    cal_path = REPORTS_DIR / "calibration.json"
+    defaults = (0.45, 0.25, 0.33)
+    try:
+        if cal_path.exists():
+            rec = json.loads(cal_path.read_text(encoding="utf-8")).get("recommended", {})
+            ga = float(rec.get("gate_a_threshold", defaults[0]))
+            gb = float(rec.get("gate_b_threshold", defaults[1]))
+            comp = round(float(rec.get("composite_threshold", defaults[2])), 2)
+            return ga, gb, comp
+    except Exception:  # noqa: BLE001
+        pass
+    return defaults
+
+
+_CAL_GATE_A, _CAL_GATE_B, _CAL_COMPOSITE = _load_calibrated_thresholds()
 
 Provider = Literal["ollama", "groq", "gemini"]
 
@@ -74,8 +94,9 @@ class RetrievalConfig:
     collection_name: str = "cornerstone"
 
     chunk_size: int = 800
-    chunk_overlap: int = 120
+    chunk_overlap: int = 100
     top_k: int = 5
+    candidate_k: int = 10
 
     # Chroma returns squared-L2 distance for normalised embeddings; we convert
     # to cosine similarity in retriever.py so all scores are in [0, 1].
@@ -96,17 +117,17 @@ class ConfidenceConfig:
 
     # Gate A - retrieval sufficiency, evaluated BEFORE generation.
     # Fitted: AUC 0.652, Youden J 0.24, answerable recall 0.80 at t=0.45.
-    gate_a_threshold: float = 0.45
+    gate_a_threshold: float = _CAL_GATE_A
     # Gate B - answer groundedness, evaluated AFTER generation.
     # Fitted: AUC 0.594, F1 0.481 at t=0.25; constrained to stay above the
     # contradiction cap (0.15) so calibration cannot weaken the hard-fail rule.
-    gate_b_threshold: float = 0.25
+    gate_b_threshold: float = _CAL_GATE_B
     # Composite score below this is reported as low confidence even if both
     # individual gates squeaked through. Set 10% above the harmonic composite
     # of two both-marginal gate passes: at the corner value itself the band
     # would be empty, because no pair that passed both gates can composite
     # below the corner (the harmonic mean is monotone in both arguments).
-    composite_threshold: float = 0.33
+    composite_threshold: float = _CAL_COMPOSITE
 
     # Weighted harmonic mean weights: (retrieval_relevancy, faithfulness).
     # Faithfulness is weighted higher because a fluent-but-unsupported answer
@@ -124,12 +145,11 @@ class ConfidenceConfig:
     # RAG_NLI_MODEL may name a local folder, e.g. models/nli-deberta-v3-large.
     nli_model: str = os.getenv("RAG_NLI_MODEL", "cross-encoder/nli-deberta-v3-base")
     # What Gate B hands NLI as the hypothesis (see scorers.build_hypothesis):
-    #   "claim"    -> the answer sentence alone (Gate B v1, Milestones 1-4)
-    #   "qa"       -> question + claim, so a bare answer becomes testable
-    #   "qa_short" -> question + claim only for claims of <= 8 words
-    # Kept at "claim": question-conditioning helped SQuAD slightly but hurt
-    # HotpotQA (reports/gate_b_v2.json), so it does not generalise.
-    nli_hypothesis: str = os.getenv("RAG_NLI_HYPOTHESIS", "claim")
+    #   "claim"       -> raw answer sentence (Gate B v1)
+    #   "claim_clean" -> strips [1] citations, markdown, and INSUFFICIENT_CONTEXT (default)
+    #   "qa"          -> question + claim, so a bare answer becomes testable
+    #   "qa_short"    -> question + claim only for claims of <= 8 words
+    nli_hypothesis: str = os.getenv("RAG_NLI_HYPOTHESIS", "claim_clean")
     # What NLI uses as the premise:
     #   "passage" -> each retrieved passage whole (Gate B v1, Milestones 1-4)
     #   "window"  -> overlapping 3-sentence windows only

@@ -76,9 +76,9 @@ export function ResultTabs({
   };
 
   return (
-    <div className="ink-card p-4 bg-[var(--color-surface-1)] space-y-4">
+    <div className="ink-card p-5 bg-[var(--color-surface-1)] space-y-5">
       {/* Tab Navigation (Underline pattern) */}
-      <div className="flex items-center gap-6 border-b border-[var(--color-border)] text-xs font-semibold pb-1">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-[var(--color-border)] text-xs font-semibold">
         {[
           { key: "gauges", label: "Confidence Gauges & Signals", icon: Gauge },
           { key: "claims", label: "Claim-Level NLI Verification", icon: CheckCircle },
@@ -91,7 +91,7 @@ export function ResultTabs({
               key={key}
               type="button"
               onClick={() => setActiveTab(key as typeof activeTab)}
-              className={`flex items-center gap-2 pb-2 transition-all cursor-pointer relative ${
+              className={`flex items-center gap-2 pb-2.5 transition-all cursor-pointer relative ${
                 active
                   ? "text-white font-bold"
                   : "text-[var(--color-text-muted)] hover:text-white"

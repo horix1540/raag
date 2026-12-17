@@ -83,8 +83,8 @@ export function VerificationRail({ stages }: VerificationRailProps) {
   };
 
   return (
-    <div className="w-full ink-card p-4 bg-[var(--color-surface-1)]">
-      <div className="flex items-center justify-between mb-3 text-xs">
+    <div className="w-full ink-card p-5 bg-[var(--color-surface-1)]">
+      <div className="flex items-center justify-between mb-4 text-xs">
         <span className="font-semibold uppercase tracking-wider text-[var(--color-text-faint)] flex items-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-accent)]" />
           5-Stage Live Verification Rail
@@ -103,7 +103,7 @@ export function VerificationRail({ stages }: VerificationRailProps) {
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.05 }}
-              className={`p-3 rounded-lg border flex flex-col justify-between transition-all ${getNodeColor(
+              className={`p-3.5 rounded-xl border flex flex-col justify-between transition-all ${getNodeColor(
                 stage.status
               )}`}
             >

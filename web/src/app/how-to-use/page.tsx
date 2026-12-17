@@ -37,7 +37,7 @@ export default function HowToUsePage() {
     <div className="min-h-screen flex flex-col bg-[var(--color-bg)] text-[var(--color-text)]">
       <TopBar />
 
-      <main className="flex-1 max-w-5xl w-full mx-auto p-4 lg:p-8 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-6">
         {/* Hero Header */}
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)] uppercase tracking-wider">
@@ -53,7 +53,7 @@ export default function HowToUsePage() {
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex flex-wrap items-center gap-4 border-b border-[var(--color-border)] text-xs font-semibold pb-1">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-[var(--color-border)] text-xs font-semibold">
           {[
             { key: "quick", label: "Quick Start" },
             { key: "telemetry", label: "Reading Telemetry & Simulator" },

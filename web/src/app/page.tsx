@@ -188,7 +188,7 @@ export default function StudioPage() {
         activeArm={arm.toUpperCase()}
       />
 
-      <div className="flex-1 max-w-7xl w-full mx-auto flex flex-col lg:flex-row">
+      <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row">
         {/* Left Sidebar */}
         <Sidebar
           arm={arm}
@@ -202,7 +202,7 @@ export default function StudioPage() {
         />
 
         {/* Main Content Area */}
-        <main className="flex-1 p-4 lg:p-6 space-y-6 overflow-y-auto">
+        <main className="flex-1 py-5 lg:py-6 lg:pl-6 space-y-6 overflow-y-auto">
           {apiError && (
             <div className="p-3.5 rounded-xl bg-[rgba(248,113,113,0.1)] border border-[rgba(248,113,113,0.3)] flex items-center justify-between gap-3 text-xs text-[var(--color-fail)]">
               <div className="flex items-center gap-2">
@@ -307,12 +307,12 @@ export default function StudioPage() {
             )
           ) : (
             /* Intro state when no query has run yet */
-            <div className="space-y-3 pt-2">
+            <div className="space-y-3 pt-1">
               <div className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-faint)]">
                 Two-Gate Selective Prediction Architecture
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                <div className="ink-card p-4 bg-[var(--color-surface-1)] space-y-2">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="ink-card p-5 bg-[var(--color-surface-1)] space-y-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-pass)]">
                     <Shield className="w-4 h-4" />
                     <span>1 · Pre-Generation Gate A</span>
@@ -322,7 +322,7 @@ export default function StudioPage() {
                   </p>
                 </div>
 
-                <div className="ink-card p-4 bg-[var(--color-surface-1)] space-y-2">
+                <div className="ink-card p-5 bg-[var(--color-surface-1)] space-y-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)]">
                     <Cpu className="w-4 h-4" />
                     <span>2 · Post-Generation Gate B v2</span>
@@ -332,7 +332,7 @@ export default function StudioPage() {
                   </p>
                 </div>
 
-                <div className="ink-card p-4 bg-[var(--color-surface-1)] space-y-2">
+                <div className="ink-card p-5 bg-[var(--color-surface-1)] space-y-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-warn)]">
                     <CheckCircle className="w-4 h-4" />
                     <span>3 · Harmonic Composite & Veto</span>

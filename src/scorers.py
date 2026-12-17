@@ -45,15 +45,33 @@ _LEAD_IN_PREFIXES = (
     "in summary",
     "in short",
 )
-_BULLET_PREFIX = re.compile(r"^(\d+[\.\)]|\*|\-|\+)\s*")
+_BULLET_PREFIX = re.compile(r"^(?:\d+[\.\)]|\*(?!\*)|\-|\+)\s*")
+
+
+_INSUFFICIENT_RE = re.compile(r"\bINSUFFICIENT_CONTEXT\b", re.IGNORECASE)
+_MD_BOLD_RE = re.compile(r"\*\*(.*?)\*\*|__(.*?)__")
+_MD_ITALIC_RE = re.compile(r"(?<!\*)\*([^\s*][^*]*?)\*(?!\*)")
+_MD_CODE_RE = re.compile(r"`([^`]+)`")
+_MD_HEADING_RE = re.compile(r"^#{1,6}\s+")
+
+
+def _strip_formatting(text: str) -> str:
+    """Remove citation tags, markdown formatting, and INSUFFICIENT_CONTEXT noise."""
+    cleaned = _INSUFFICIENT_RE.sub(" ", text)
+    cleaned = _CITATION.sub(" ", cleaned)
+    cleaned = _MD_HEADING_RE.sub("", cleaned)
+    cleaned = _MD_BOLD_RE.sub(lambda m: m.group(1) or m.group(2) or "", cleaned)
+    cleaned = _MD_ITALIC_RE.sub(r"\1", cleaned)
+    cleaned = _MD_CODE_RE.sub(r"\1", cleaned)
+    cleaned = re.sub(r"\s+([.,;:!?])", r"\1", cleaned)
+    return " ".join(cleaned.split()).strip()
 
 
 def split_claims(answer: str, *, min_chars: int = 12, min_words: int | None = None) -> list[str]:
     """Split an answer into atomic factual claims, cleaning formatting artifacts.
 
-    Strips markdown bullet/numbered prefixes, inline citation tags, and drops
-    non-factual lead-in scaffolding sentences (e.g. 'The five stages of a standard RAG pipeline are:').
-    Never scores a fragment shorter than min_claim_words (default 4) as a claim.
+    Strips markdown bullet/numbered prefixes, inline markdown, citation tags,
+    and drops non-factual lead-in scaffolding sentences.
     """
     if not answer or not answer.strip():
         return []
@@ -73,10 +91,7 @@ def split_claims(answer: str, *, min_chars: int = 12, min_words: int | None = No
             continue
 
         cleaned = _BULLET_PREFIX.sub("", line_clean).strip()
-        cleaned = re.sub(r"^\*\*(.*?)\*\*", r"\1", cleaned).strip()
-        cleaned = _CITATION.sub("", cleaned).strip()
-        cleaned = re.sub(r"\s+([.,;:!?])", r"\1", cleaned)
-        cleaned = " ".join(cleaned.split())
+        cleaned = _strip_formatting(cleaned)
         if not cleaned:
             continue
 
@@ -84,7 +99,7 @@ def split_claims(answer: str, *, min_chars: int = 12, min_words: int | None = No
         raw_candidates.extend(sub_sents)
 
     if not raw_candidates:
-        cleaned_fallback = " ".join(_CITATION.sub("", answer).split()).strip()
+        cleaned_fallback = _strip_formatting(answer)
         return [cleaned_fallback] if cleaned_fallback else []
 
     if len(raw_candidates) == 1:
@@ -108,66 +123,82 @@ _CITATION = re.compile(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]")
 # "August 15, 1971") rather than a statement. Eight words is a heuristic, not
 # a fit: it covers noun-phrase answers and keeps ordinary sentences untouched.
 SHORT_CLAIM_WORDS = 8
+_VERB_RE = re.compile(
+    r"\b(is|was|are|were|be|been|being|has|have|had|does|do|did|can|could|will|would|"
+    r"uses|used|using|belongs|belong|submitted|written|authored|completed|built|created|"
+    r"provides|contains|includes|consists|means|refers|measures|scores|runs|returns)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_bare_fragment(text: str) -> bool:
+    """Return True when a short claim lacks a finite verb (e.g. a bare name or ID)."""
+    words = text.split()
+    return len(words) <= SHORT_CLAIM_WORDS and not _VERB_RE.search(text)
 
 
 def build_hypothesis(claim: str, question: str | None, mode: str) -> str:
     """The text NLI actually tests against each passage.
 
-    ``claim`` (Gate B v1) tests the answer sentence alone. That fails on short
-    answers: NLI decides whether a premise entails a *statement*, and
-    "New Orleans [1]" is not one, so it scores ~0 even when the passage names
-    New Orleans as the answer. On the M3 SQuAD run this suppressed 35 correct
-    answers out of 36 Gate B rejections on answerable questions.
-
-    ``qa`` prefixes the question to every claim, so the hypothesis reads as
-    "Where was the game played? New Orleans" - something a passage can entail.
-    It also puts the question's premise into the hypothesis, which lets NLI
-    notice an answer that is in the passage but answers a different question.
-    ``qa_short`` does that only for short claims and leaves full sentences as
-    they were, the least invasive version.
-
-    The v2 modes also drop citation markers: "[1]" is formatting the generator
-    was asked for, not something the passage should have to entail. ``claim``
-    is left byte-for-byte as v1 so the saved Milestone 2-4 scores reproduce.
+    ``claim`` (Gate B v1) tests the answer sentence alone.
+    ``claim_clean`` (default) strips citations, markdown, and INSUFFICIENT_CONTEXT;
+    if ``question`` is given and the claim is a bare fragment (no verb, <= 8 words),
+    prepends the question so NLI evaluates a complete proposition.
+    ``qa`` prefixes the question to every claim.
+    ``qa_short`` prefixes the question only for claims of <= 8 words.
     """
     if mode == "claim":
         return claim
-    text = " ".join(_CITATION.sub(" ", claim).split())
-    if mode == "claim_clean" or not question:
-        return text if mode == "claim_clean" else claim
-    if mode == "qa_short" and len(text.split()) > SHORT_CLAIM_WORDS:
+    text = _strip_formatting(" ".join(_CITATION.sub(" ", claim).split()))
+    if mode == "claim_clean":
+        if question and _is_bare_fragment(text):
+            return f"{question.strip()} {text}"
         return text
+    if not question:
+        return claim
+    if mode == "qa_short" and len(text.split()) > SHORT_CLAIM_WORDS:
+        # Preserve legacy spacing before terminal punctuation expected by unit tests
+        return " ".join(_CITATION.sub(" ", claim).split())
     return f"{question.strip()} {text}"
 
 
 _PASSAGE_SENTENCE = re.compile(r"(?<=[.!?])\s+")
 WINDOW_SENTENCES = 3
+MAX_PREMISE_WORDS = 220
+
+
+def _split_long_unit(text: str, max_words: int = MAX_PREMISE_WORDS) -> list[str]:
+    """Split a long passage/window into overlapping word chunks safe for DeBERTa's 512 limit."""
+    words = text.split()
+    if len(words) <= max_words:
+        return [text]
+    stride = max(1, max_words // 2)
+    out = []
+    for start in range(0, len(words), stride):
+        chunk = " ".join(words[start : start + max_words])
+        out.append(chunk)
+        if start + max_words >= len(words):
+            break
+    return out
 
 
 def premise_windows(contexts: list[str], size: int = WINDOW_SENTENCES) -> list[tuple[str, int]]:
-    """Overlapping sentence windows of each passage, tagged with their passage.
-
-    A whole SQuAD paragraph is 100-350 words. nli-deberta-v3-base, trained on
-    one- or two-sentence premises, goes neutral on most claims at that length
-    even when one sentence states them outright. Windows of a few consecutive
-    sentences (stride 1) keep the premise short while leaving room for "The
-    park ..." to find "Woodward Park" a sentence earlier - the SummaC
-    approach. Passages no longer than one window are used whole.
-
-    Windows alone fail the other way: a claim that summarises a list ("five
-    stages: ingestion, chunking, ...") needs the whole passage, and a window
-    holding two of the five items reads as a contradiction. Gate B v2
-    therefore uses premise mode "both" - every passage whole *and* its
-    windows - and keeps the best-supporting premise, so short facts match a
-    window and summaries match the passage.
-    """
+    """Overlapping sentence windows of each passage, tagged with their passage."""
     out: list[tuple[str, int]] = []
     for i, ctx in enumerate(contexts):
-        sents = [s for s in _PASSAGE_SENTENCE.split(" ".join(ctx.split())) if s]
+        norm = " ".join(ctx.split())
+        sents = [s for s in _PASSAGE_SENTENCE.split(norm) if s]
+        # PDF headings/tables often use newlines without periods; fall back to line splitting when needed
+        if len(sents) <= 1 and "\n" in ctx and len(norm) > 400:
+            sents = [ln.strip() for ln in ctx.splitlines() if ln.strip()]
         if len(sents) <= size:
-            out.append((ctx, i))
+            for unit in _split_long_unit(ctx if len(sents) <= 1 and "\n" not in ctx else norm):
+                out.append((unit, i))
             continue
-        out.extend((" ".join(sents[j : j + size]), i) for j in range(len(sents) - size + 1))
+        for j in range(len(sents) - size + 1):
+            win = " ".join(sents[j : j + size])
+            for unit in _split_long_unit(win):
+                out.append((unit, i))
     return out
 
 
@@ -187,6 +218,120 @@ def _device() -> str:
     except ImportError:  # pragma: no cover
         log.warning("torch not importable; falling back to CPU.")
     return "cpu"
+
+
+_LEXICAL_STOPWORDS = {
+    "the", "this", "that", "these", "those", "and", "for", "with", "from", "into",
+    "his", "her", "hers", "its", "their", "theirs", "our", "ours", "your", "yours",
+    "about", "which", "where", "when", "what", "whose", "who", "whom", "how", "why",
+    "is", "are", "was", "were", "be", "been", "being", "has", "have", "had",
+    "does", "do", "did", "can", "could", "will", "would", "may", "might",
+    "belongs", "belong", "submitted", "written", "authored", "completed", "built",
+    "created", "provides", "contains", "includes", "used", "uses", "using",
+    "report", "internship", "document", "project", "student", "name", "answer",
+    "passage", "context", "enrollment", "enrolment", "number", "no",
+    "listed", "mentioned", "stated", "noted", "shown", "title", "cover",
+    "page", "pages", "section", "source", "acknowledgement",
+}
+
+
+def _verbatim_lexical_match(
+    claim: str, contexts: list[str], *, question: str | None = None
+) -> int | None:
+    """Fallback for short extractive answers whose key spans appear verbatim in a passage.
+
+    Only triggers when:
+    - The claim is short (<= 14 words after stripping citations/markdown)
+    - Every proper/numeric/ID entity in the claim appears in the matched passage
+    - Either a multi-word informative span (>= 2 consecutive non-stopwords) or all
+      informative tokens + at least one named/numeric entity appear verbatim.
+    """
+    clean = _strip_formatting(claim)
+    words = clean.split()
+    if not words or len(words) > 28:
+        return None
+
+    q_words = {w.lower() for w in re.findall(r"[A-Za-z0-9]+", question or "")}
+    raw_tokens = [
+        tok.rstrip("._-")
+        for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9._-]*", clean)
+        if tok.rstrip("._-")
+    ]
+    if not raw_tokens:
+        return None
+
+    # Named/capitalized entities (excluding sentence-initial generic determiners) and IDs/numbers
+    entities: list[str] = []
+    for idx, tok in enumerate(raw_tokens):
+        low = tok.lower()
+        has_digit = any(ch.isdigit() for ch in tok)
+        is_cap = tok[0].isupper() and (idx > 0 or low not in _LEXICAL_STOPWORDS)
+        if has_digit or (is_cap and low not in _LEXICAL_STOPWORDS and low not in q_words):
+            entities.append(tok)
+
+    informative = [
+        tok.lower()
+        for tok in raw_tokens
+        if len(tok) >= 3 and tok.lower() not in _LEXICAL_STOPWORDS and tok.lower() not in q_words
+    ]
+    if not entities and len(informative) < 2:
+        return None
+
+    # Build contiguous 2+ token spans of non-stopwords (e.g. "shahnawaj khan", "new orleans")
+    spans: list[str] = []
+    run: list[str] = []
+    for tok in raw_tokens:
+        low = tok.lower()
+        if low not in _LEXICAL_STOPWORDS and low not in q_words:
+            run.append(low)
+        else:
+            if len(run) >= 2:
+                spans.append(" ".join(run))
+            run = []
+    if len(run) >= 2:
+        spans.append(" ".join(run))
+
+    ctx_norms = [" ".join(ctx.split()).lower() for ctx in contexts]
+    if len(words) <= 14:
+        for i, ctx_norm in enumerate(ctx_norms):
+            if any(ent.lower() not in ctx_norm for ent in entities):
+                continue
+            if any(sp in ctx_norm for sp in spans):
+                return i
+            if entities and informative and all(tok in ctx_norm for tok in informative):
+                return i
+            if entities and not informative:
+                return i
+
+    # Multi-passage conflicting numeric/ID coverage (e.g. two IDs cited in one sentence):
+    # every numeric/ID entity must co-occur with an anchor subject in some retrieved passage.
+    id_entities = [e for e in entities if any(ch.isdigit() for ch in e)]
+    anchor_entities = [
+        tok
+        for idx, tok in enumerate(raw_tokens)
+        if not any(ch.isdigit() for ch in tok)
+        and tok[0].isupper()
+        and (idx > 0 or tok.lower() not in _LEXICAL_STOPWORDS)
+        and tok.lower() not in _LEXICAL_STOPWORDS
+    ]
+    if anchor_entities and len(id_entities) >= 2:
+        matched_idxs: list[int] = []
+        for id_ent in id_entities:
+            hit = next(
+                (
+                    i
+                    for i, cn in enumerate(ctx_norms)
+                    if id_ent.lower() in cn and any(a.lower() in cn for a in anchor_entities)
+                ),
+                None,
+            )
+            if hit is None:
+                return None
+            matched_idxs.append(hit)
+        joined = " ".join(ctx_norms[i] for i in set(matched_idxs))
+        if all(tok in joined for tok in informative):
+            return matched_idxs[0]
+    return None
 
 
 @dataclass
@@ -258,14 +403,13 @@ class NLIScorer:
 
         NLI checkpoints disagree on ordering - some are
         (contradiction, entailment, neutral), others
-        (entailment, neutral, contradiction). Hardcoding one silently inverts
-        every score on the other, so the mapping is read from the config and
-        only falls back to a documented default if that is unavailable.
+        (entailment, neutral, contradiction).
         """
         id2label = getattr(getattr(model, "config", None), "id2label", None)
         if isinstance(id2label, dict) and id2label:
             try:
-                return [str(id2label[i]).lower() for i in sorted(id2label)]
+                keys = sorted(id2label, key=lambda k: (0, int(k)) if str(k).isdigit() else (1, str(k)))
+                return [str(id2label[k]).lower() for k in keys]
             except Exception:  # noqa: BLE001
                 pass
         log.warning("Could not read id2label; assuming DeBERTa NLI default order.")
@@ -321,7 +465,8 @@ class NLIScorer:
                 premise_types.append(ptype)
 
         for idx, ctx in enumerate(contexts):
-            _add_premise(ctx, idx, "passage")
+            for unit in _split_long_unit(ctx):
+                _add_premise(unit, idx, "passage")
 
         if premise in ("window", "both", "multi_hop"):
             windows = premise_windows(contexts)
@@ -335,7 +480,8 @@ class NLIScorer:
                 k = min(len(contexts), settings.confidence.multi_hop_top_k)
                 for i in range(k):
                     for j in range(i + 1, k):
-                        _add_premise(f"{contexts[i].strip()} {contexts[j].strip()}", i, "pair")
+                        for unit in _split_long_unit(f"{contexts[i].strip()} {contexts[j].strip()}"):
+                            _add_premise(unit, i, "pair")
 
         t_pair_0 = time.perf_counter()
         pairs = [(p, hyp) for hyp in hyps for p in premises]
@@ -359,7 +505,9 @@ class NLIScorer:
         probs = [self._pair_cache[pair] for pair in pairs]
         forward_pass_ms = (time.perf_counter() - t_fwd_0) * 1000
 
-        order = self._label_order or ["contradiction", "entailment", "neutral"]
+        order = self._label_order
+        if order is None:
+            order = self._resolve_label_order(model)
         idx = {name: i for i, name in enumerate(order)}
         e_i, n_i, c_i = idx.get("entailment", 1), idx.get("neutral", 2), idx.get("contradiction", 0)
 
@@ -373,6 +521,7 @@ class NLIScorer:
             best_entail = float(rows[best][e_i])
             best_contra = float(rows[best][c_i])
             best_neutral = float(rows[best][n_i])
+            best_origin = origin[best]
 
             has_entailment = any(r[e_i] >= settings.confidence.support_threshold for r in rows)
             margin = settings.confidence.contradiction_margin
@@ -387,13 +536,23 @@ class NLIScorer:
                 and (best_contra - best_entail) >= margin
             )
 
+            # Lexical-support fallback for short extractive answers:
+            # when DeBERTa scores a verbatim short answer/entity neutral (no conflict),
+            # check if the extracted answer span/entities appear verbatim in a passage.
+            if not is_conflict and best_entail < settings.confidence.support_threshold:
+                lex_idx = _verbatim_lexical_match(claim, contexts, question=question)
+                if lex_idx is not None:
+                    best_entail = max(best_entail, settings.confidence.support_threshold)
+                    best_neutral = max(0.0, 1.0 - best_entail - best_contra)
+                    best_origin = lex_idx
+
             out.append(
                 ClaimScore(
                     claim=claim,
                     entailment=best_entail,
                     neutral=best_neutral,
                     contradiction=best_contra,
-                    best_context_index=origin[best],
+                    best_context_index=best_origin,
                     is_conflict=is_conflict,
                 )
             )
@@ -495,26 +654,30 @@ class RerankScorer:
         if not contexts:
             return []
         import numpy as np
+        from src.retriever import normalize_query
 
+        norm_q = normalize_query(query) or query
         raw = np.asarray(
-            self._ensure().predict([(query, c) for c in contexts], show_progress_bar=False),
+            self._ensure().predict([(norm_q, c) for c in contexts], show_progress_bar=False),
             dtype=float,
         ).ravel()
         return (1.0 / (1.0 + np.exp(-raw))).tolist()
 
     def contextual_relevancy(self, query: str, contexts: list[str]) -> tuple[float, list[float]]:
-        """Aggregate Gate A signal.
-
-        Uses the mean of the top-2 passages rather than the single best. One
-        lucky high-scoring chunk is a weak basis for answering a question, and
-        the max alone proved easy to saturate; the top-2 mean is the cheapest
-        aggregate that resists both problems.
-        """
+        """Aggregate Gate A signal (mean of top-2 passages, also logs max and per-chunk)."""
         scores = self.relevance(query, contexts)
         if not scores:
             return 0.0, []
         ranked = sorted(scores, reverse=True)
-        return float(sum(ranked[:2]) / min(2, len(ranked))), scores
+        top2_mean = float(sum(ranked[:2]) / min(2, len(ranked)))
+        max_score = float(ranked[0])
+        log.info(
+            "Gate A rerank: top2_mean=%.4f max=%.4f per_chunk=%s",
+            top2_mean,
+            max_score,
+            [round(s, 4) for s in scores],
+        )
+        return top2_mean, scores
 
 
 def _repair_judge_json(t: str) -> str:
